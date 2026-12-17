@@ -1,17 +1,10 @@
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
-import path from 'path'
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vite';
 
-// https://vitejs.dev/config/
+// La ventana de la app (React). Electron la carga desde dist/index.html.
 export default defineConfig({
   plugins: [react()],
-  base: './', // Importante para Electron
-  server: {
-    port: 3000, // You can change this to any port you want
-    open: true // Automatically open the app in the browser
-  },
-  build: {
-    outDir: 'dist',
-    emptyOutDir: true
-  }
-})
+  base: './',
+  server: { port: 5173, strictPort: true },
+  build: { outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 1500 },
+});

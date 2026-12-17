@@ -1,60 +1,76 @@
 {
-  "name": "ai-file-organizer",
+  "name": "organizador-ia",
+  "productName": "Organizador IA",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
+  "description": "Ordena carpetas de películas, series, anime y archivos: cada cosa a su carpeta con su nombre correcto. Funciona sin internet; IA opcional.",
+  "author": "chongo00",
   "type": "module",
-  "main": "electron/main.js",
+  "main": "build/electron/main.cjs",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
-    "preview": "vite preview",
-    "electron:dev": "electron .",
-    "electron:build": "npm run build && electron-builder",
-    "electron:build:win": "npm run build && electron-builder --win",
-    "electron:pack": "npm run build && electron-packager . \"AI-File-Organizer\" --platform=win32 --arch=x64 --out=dist-electron --overwrite --asar"
-  },
-  "dependencies": {
-    "@google/genai": "^1.28.0",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "typecheck": "tsc",
+    "build:renderer": "vite build",
+    "build:electron": "node scripts/build-electron.mjs",
+    "build": "tsc && vite build && node scripts/build-electron.mjs",
+    "start": "npm run build && electron .",
+    "icon": "electron scripts/make-icon.cjs",
+    "dist": "npm run build && electron-builder --win nsis",
+    "test": "vitest run"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@google/genai": "^1.28.0",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",
     "@vitejs/plugin-react": "^4.7.0",
     "electron": "^33.0.0",
     "electron-builder": "^25.1.8",
-    "electron-packager": "^17.1.2",
     "esbuild": "^0.27.2",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
     "typescript": "^5.2.2",
-    "vite": "^5.4.21"
+    "vite": "^5.4.21",
+    "vitest": "^3.2.7"
   },
   "build": {
-    "appId": "com.aifileorganizer.app",
-    "productName": "AI-File-Organizer",
+    "appId": "com.organizadoria.app",
+    "productName": "Organizador IA",
     "directories": {
-      "output": "dist-electron"
+      "output": "release",
+      "buildResources": "build-resources"
     },
     "files": [
       "dist/**/*",
-      "electron/**/*",
-      "node_modules/**/*"
+      "build/electron/**/*",
+      "build-resources/icon.png",
+      "package.json"
     ],
+    "asar": true,
     "win": {
       "target": [
         {
-          "target": "dir",
+          "target": "nsis",
           "arch": [
             "x64"
           ]
         }
-      ]
+      ],
+      "icon": "build-resources/icon.png",
+      "artifactName": "Organizador-IA-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
+      "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
-    }
+      "createStartMenuShortcut": true,
+      "shortcutName": "Organizador IA",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "electronDist": "node_modules/electron/dist"
   }
 }

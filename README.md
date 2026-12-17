@@ -1,74 +1,51 @@
+# Organizador IA
 
-# Organizador de Archivos (AI File Organizer)
+Programa de escritorio para Windows que ordena carpetas por sí mismo. Le das una carpeta y:
 
-Aplicación web que te ayuda a organizar archivos en carpetas según sus nombres, usando inteligencia artificial para sugerir agrupaciones y generar scripts automatizados.
+- **Carpeta de películas:** cada película va a su propia carpeta con su nombre y año (`Interstellar (2014)/Interstellar (2014).mkv`), con sus subtítulos y extras. Las sagas se juntan en una colección (`Ted (Colección)`).
+- **Carpeta de series o anime:** cada serie queda con sus temporadas y los episodios renombrados (`Adventure Time/Temporada 2/Adventure Time - S02E01 - Título.mp4`), aunque los archivos solo tengan un número suelto (`Hunter x Hunter 03.mp4`, `11 hora de aventura.mp4`, `Episodio (3).mp4`).
+- **Carpeta mixta:** primero agrupa cada película, serie o colección, y luego lo manda todo a carpetas por tipo: Películas, Series, Anime, Documentales, Videos, Música, Imágenes, Documentos, Libros, Comprimidos, Programas...
 
-## ¿Qué hace este proyecto?
+Mueve y renombra los archivos él mismo; no hace falta pegar ningún script. Antes de mover nada te muestra el plan, salvo que actives el modo automático en Ajustes.
 
-- Escanea los nombres de los archivos en una carpeta seleccionada desde tu navegador.
-- Utiliza un modelo de IA para sugerir agrupaciones por prefijos significativos (por ejemplo, series, proyectos, etc.).
-- Muestra el plan de organización en pantalla.
-- Genera un script ejecutable (Bash para macOS/Linux o PowerShell para Windows) que crea las carpetas y mueve los archivos según el plan.
+## Sin internet y sin IA
 
-## Requisitos
+El reconocimiento de nombres, temporadas, episodios, años, idiomas de subtítulos, duplicados y basura (`Thumbs.db`, `desktop.ini`) funciona sin conexión.
 
-- Node.js 16+ (o versión compatible con Vite)
-- npm o yarn
+## IA opcional
 
-## Instalación y ejecución local
+En **Ajustes** pegas una clave y la app reconoce de qué proveedor es:
 
-1. Clona o descarga el repositorio y sitúate en la carpeta del proyecto.
+| Proveedor | Clave | Modelo por defecto |
+| --- | --- | --- |
+| Google Gemini | `AIza…` | gemini-2.5-flash |
+| Claude (Anthropic) | `sk-ant-…` | claude-opus-5-5 |
+| NVIDIA | `nvapi-…` | meta/llama-3.3-70b-instruct |
+| IA local (Ollama, LM Studio) | no necesita | llama3.1 |
 
-2. Instala dependencias:
+La IA solo revisa títulos difíciles (nombres raros, años, sagas, si algo es anime o documental). Solo recibe nombres de archivo, nunca su contenido. Si falla, se ordena igual sin ella. Las claves se guardan cifradas con tu usuario de Windows.
 
-   ```powershell
-   npm install
-   
+## Si algo sale mal, se arregla solo
 
-3. Configura la clave del servicio de IA.
+- Archivo abierto en otro programa: espera y reintenta.
+- Archivo de solo lectura: le quita el atributo.
+- Ya existe un archivo con ese nombre: no pisa nada; agrega `(2)`, o lo aparta en `Duplicados` si es una copia idéntica.
+- Ruta demasiado larga: acorta el nombre.
+- Mover entre discos: copia, verifica y borra el original.
 
-   La aplicación lee la clave desde una variable de entorno expuesta al cliente por Vite. Crea un archivo `.env.local` en la raíz del proyecto con la siguiente variable (sustituye `YOUR_KEY` por tu clave):
+Cada organización queda en el **Historial** y se puede deshacer, incluso después de cerrar el programa.
 
-   ```text
-   VITE_GEMINI_API_KEY=YOUR_KEY
-   ```
+## Desarrollo
 
-   > **Nota:** Si usas otra implementación de backend para proteger la clave, adapta las instrucciones. No incluyas claves reales en el repositorio.
+```powershell
+npm install
+npm run dev        # interfaz en el navegador con datos de ejemplo
+npm start          # app de escritorio
+npm test           # pruebas del motor
+npm run dist       # instalador en release/
+```
 
-4. Ejecuta la aplicación en modo desarrollo:
-
-   ```powershell
-   npm run dev
-   ```
-
-5. Abre el navegador en la URL que muestre Vite (por defecto http://localhost:5173).
-
-## Cómo usar la app
-
-1. Selecciona la carpeta que quieres analizar (el navegador leerá los nombres de los archivos localmente).
-2. Pulsa "Analizar con IA" para que la aplicación genere un plan de organización.
-3. Revisa el plan propuesto y, si te gusta, descarga o copia el script generado.
-4. Ejecuta el script en la carpeta objetivo para mover los archivos.
-
-## Variables de entorno y seguridad
-
-- `VITE_GEMINI_API_KEY`: clave del servicio de IA (se usa en el cliente si así está configurado). Considera crear un pequeño backend para no exponer claves en clientes públicos.
-
-## Desarrollo y pruebas
-
-- Para compilar o crear una versión de producción, usa:
-
-  ```powershell
-  npm run build
-  ```
-
-- Para previsualizar la versión de producción:
-
-  ```powershell
-  npm run preview
-  ```
-
-## Autor
-
-Creado por **chongo00**.
-
+- `src/engine`: motor (lectura de carpetas, reconocimiento de nombres, plan, ejecución con deshacer e IA).
+- `src/renderer`: interfaz en React.
+- `electron`: proceso principal y puente seguro con la interfaz.
+- `scripts/dry-run.ts`: muestra el plan de una carpeta sin mover nada.
