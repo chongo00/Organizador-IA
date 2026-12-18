@@ -3,6 +3,7 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 import { GoogleGenAI } from '@google/genai';
+import { L } from '../shared/i18n';
 import { PROVIDERS, type AiProviderId } from '../shared/providers';
 import type { AiHint } from './planner';
 
@@ -85,21 +86,21 @@ function isTimeout(e: unknown) {
 
 /** fetch solo dice "fetch failed": la causa real viene en e.cause */
 export function describeNetError(e: unknown): string {
-  if (isTimeout(e)) return 'tardó demasiado en responder';
+  if (isTimeout(e)) return L('tardó demasiado en responder', 'took too long to respond');
   const err = e as Error & { code?: string; cause?: { code?: string; message?: string } };
   const code = err?.cause?.code ?? err?.code ?? '';
-  if (/ENOTFOUND|EAI_AGAIN/.test(code)) return 'no se encuentra el servidor, revisa tu conexión a internet';
-  if (/ECONNREFUSED/.test(code)) return 'el servidor rechazó la conexión';
-  if (/ECONNRESET|ETIMEDOUT|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT/.test(code)) return 'la conexión se cortó, prueba otra vez';
+  if (/ENOTFOUND|EAI_AGAIN/.test(code)) return L('no se encuentra el servidor, revisa tu conexión a internet', 'the server cannot be found, check your internet connection');
+  if (/ECONNREFUSED/.test(code)) return L('el servidor rechazó la conexión', 'the server refused the connection');
+  if (/ECONNRESET|ETIMEDOUT|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT/.test(code)) return L('la conexión se cortó, prueba otra vez', 'the connection dropped, try again');
   if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/.test(code)) {
-    return 'un antivirus o un proxy está interceptando la conexión segura';
+    return L('un antivirus o un proxy está interceptando la conexión segura', 'an antivirus or a proxy is intercepting the secure connection');
   }
   const detail = err?.cause?.message ?? err?.message ?? String(e);
   return code && !detail.includes(code) ? `${detail} (${code})` : detail;
 }
 
 function serverName(cfg: AiConfig) {
-  return cfg.provider === 'nvidia' ? 'NVIDIA' : 'El servidor de IA';
+  return cfg.provider === 'nvidia' ? 'NVIDIA' : L('El servidor de IA', 'The AI server');
 }
 
 // ---------------------------------------------------------------------------
@@ -131,7 +132,7 @@ async function completeClaude(cfg: AiConfig, user: string): Promise<string> {
       ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
     });
     const msg = await stream.finalMessage();
-    if (msg.stop_reason === 'refusal') throw new AiError('Claude no quiso responder a esta parte de la lista');
+    if (msg.stop_reason === 'refusal') throw new AiError(L('Claude no quiso responder a esta parte de la lista', 'Claude declined to answer this part of the list'));
     return msg.content
       .filter((b): b is Extract<typeof b, { type: 'text' }> => b.type === 'text')
       .map((b) => b.text)
@@ -142,12 +143,12 @@ async function completeClaude(cfg: AiConfig, user: string): Promise<string> {
 }
 
 function claudeError(e: unknown, model: string): unknown {
-  if (e instanceof Anthropic.AuthenticationError) return new AiError('La clave de Claude no es válida', true, 'key');
-  if (e instanceof Anthropic.PermissionDeniedError) return new AiError('La clave de Claude no tiene permiso para usar este modelo', true, 'key');
-  if (e instanceof Anthropic.NotFoundError) return new AiError(`El modelo "${model}" no existe en tu cuenta de Claude`, true, 'model');
-  if (e instanceof Anthropic.RateLimitError) return new AiError('Claude: se superó el límite de uso, prueba en un rato', false, 'limit');
-  if (e instanceof Anthropic.BadRequestError && /credit/i.test(e.message)) return new AiError('Tu cuenta de Claude no tiene saldo', true, 'key');
-  if (e instanceof Anthropic.APIConnectionError) return new AiError(`Claude no responde: ${describeNetError(e.cause ?? e)}`, false, 'net');
+  if (e instanceof Anthropic.AuthenticationError) return new AiError(L('La clave de Claude no es válida', 'The Claude key is not valid'), true, 'key');
+  if (e instanceof Anthropic.PermissionDeniedError) return new AiError(L('La clave de Claude no tiene permiso para usar este modelo', 'The Claude key is not allowed to use this model'), true, 'key');
+  if (e instanceof Anthropic.NotFoundError) return new AiError(L(`El modelo "${model}" no existe en tu cuenta de Claude`, `The model "${model}" does not exist in your Claude account`), true, 'model');
+  if (e instanceof Anthropic.RateLimitError) return new AiError(L('Claude: se superó el límite de uso, prueba en un rato', 'Claude: usage limit reached, try again in a while'), false, 'limit');
+  if (e instanceof Anthropic.BadRequestError && /credit/i.test(e.message)) return new AiError(L('Tu cuenta de Claude no tiene saldo', 'Your Claude account has no credit'), true, 'key');
+  if (e instanceof Anthropic.APIConnectionError) return new AiError(L(`Claude no responde: ${describeNetError(e.cause ?? e)}`, `Claude is not responding: ${describeNetError(e.cause ?? e)}`), false, 'net');
   if (e instanceof Anthropic.APIError) return new AiError(`Claude: error ${e.status ?? ''} ${e.message}`.trim());
   return e;
 }
@@ -156,22 +157,22 @@ function claudeError(e: unknown, model: string): unknown {
 export function geminiError(e: unknown): AiError {
   const msg = String((e as Error)?.message ?? e);
   if (/SERVICE_DISABLED|has not been used in project|is disabled/i.test(msg)) {
-    return new AiError('La API de Gemini no está activada en el proyecto de esta clave. Crea la clave desde Google AI Studio o activa la API en Google Cloud.', true, 'key');
+    return new AiError(L('La API de Gemini no está activada en el proyecto de esta clave. Crea la clave desde Google AI Studio o activa la API en Google Cloud.', 'The Gemini API is not enabled in this key\'s project. Create the key in Google AI Studio or enable the API in Google Cloud.'), true, 'key');
   }
   if (/API_KEY_SERVICE_BLOCKED|are blocked/i.test(msg)) {
-    return new AiError('Esta clave de Google está restringida y no puede usar la API de Gemini. Quita la restricción en Google AI Studio o crea otra.', true, 'key');
+    return new AiError(L('Esta clave de Google está restringida y no puede usar la API de Gemini. Quita la restricción en Google AI Studio o crea otra.', 'This Google key is restricted and cannot use the Gemini API. Remove the restriction in Google AI Studio or create another one.'), true, 'key');
   }
-  if (/location is not supported/i.test(msg)) return new AiError('Google no ofrece la API de Gemini en tu país.', true, 'key');
+  if (/location is not supported/i.test(msg)) return new AiError(L('Google no ofrece la API de Gemini en tu país.', 'Google does not offer the Gemini API in your country.'), true, 'key');
   if (/API key not valid|API_KEY_INVALID|ACCESS_TOKEN_TYPE_UNSUPPORTED|API key expired|UNAUTHENTICATED/i.test(msg)) {
     return new AiError(
-      'Google no reconoce esta clave. Si la acabas de crear, espera unos minutos y vuelve a probar. Si sigue igual, cópiala de nuevo en Google AI Studio con el botón de copiar.',
+      L('Google no reconoce esta clave. Si la acabas de crear, espera unos minutos y vuelve a probar. Si sigue igual, cópiala de nuevo en Google AI Studio con el botón de copiar.', 'Google does not recognize this key. If you just created it, wait a few minutes and try again. If nothing changes, copy it again in Google AI Studio with the copy button.'),
       true,
       'key',
     );
   }
-  if (/PERMISSION_DENIED|403/.test(msg)) return new AiError(`Google no da permiso a esta clave: ${googleDetail(msg)}`, true, 'key');
-  if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) return new AiError('Google: se superó el límite gratuito, prueba en un rato', false, 'limit');
-  if (/fetch failed/i.test(msg)) return new AiError(`Google no responde: ${describeNetError(e)}`, false, 'net');
+  if (/PERMISSION_DENIED|403/.test(msg)) return new AiError(L(`Google no da permiso a esta clave: ${googleDetail(msg)}`, `Google denies this key permission: ${googleDetail(msg)}`), true, 'key');
+  if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) return new AiError(L('Google: se superó el límite gratuito, prueba en un rato', 'Google: free limit reached, try again in a while'), false, 'limit');
+  if (/fetch failed/i.test(msg)) return new AiError(L(`Google no responde: ${describeNetError(e)}`, `Google is not responding: ${describeNetError(e)}`), false, 'net');
   return new AiError(`Google: ${googleDetail(msg)}`);
 }
 
@@ -234,14 +235,14 @@ async function completeOpenAiCompatible(cfg: AiConfig, user: string, signal?: Ab
     if (signal?.aborted) throw e;
     // Un modelo lento no significa que no haya conexión: se puede probar con otro
     const kind = isTimeout(e) ? 'other' : 'net';
-    throw new AiError(`${name} no responde: ${describeNetError(e)}`, cfg.provider === 'openai' && kind === 'net', kind);
+    throw new AiError(L(`${name} no responde: ${describeNetError(e)}`, `${name} is not responding: ${describeNetError(e)}`), cfg.provider === 'openai' && kind === 'net', kind);
   }
-  if (res.status === 401 || res.status === 403) throw new AiError(`La clave de ${name} no es válida`, true, 'key');
-  if (res.status === 429) throw new AiError(`${name}: se superó el límite de uso, prueba en un rato`, false, 'limit');
+  if (res.status === 401 || res.status === 403) throw new AiError(L(`La clave de ${name} no es válida`, `The ${name} key is not valid`), true, 'key');
+  if (res.status === 429) throw new AiError(L(`${name}: se superó el límite de uso, prueba en un rato`, `${name}: usage limit reached, try again in a while`), false, 'limit');
   if (!res.ok) {
     const body = (await res.text()).slice(0, 300);
     const gone = res.status === 404 || res.status === 410 || (/model|function/i.test(body) && /not found|does not exist|unknown|not available|deprecated|retired/i.test(body));
-    if (gone) throw new AiError(`El modelo "${model}" no está disponible en ${name}`, true, 'model');
+    if (gone) throw new AiError(L(`El modelo "${model}" no está disponible en ${name}`, `The model "${model}" is not available on ${name}`), true, 'model');
     throw new AiError(`${name}: error ${res.status} ${body}`.trim());
   }
   const data = (await res.json()) as { choices?: Array<{ message?: { content?: string | null } }> };
@@ -291,10 +292,10 @@ export async function listModels(cfg: AiConfig): Promise<string[]> {
       signal: withTimeout(20_000),
     });
   } catch (e) {
-    throw new AiError(`${serverName(cfg)} no responde: ${describeNetError(e)}`, false, 'net');
+    throw new AiError(L(`${serverName(cfg)} no responde: ${describeNetError(e)}`, `${serverName(cfg)} is not responding: ${describeNetError(e)}`), false, 'net');
   }
-  if (res.status === 401 || res.status === 403) throw new AiError(`La clave de ${serverName(cfg)} no es válida`, true, 'key');
-  if (!res.ok) throw new AiError(`${serverName(cfg)}: error ${res.status} al pedir la lista de modelos`);
+  if (res.status === 401 || res.status === 403) throw new AiError(L(`La clave de ${serverName(cfg)} no es válida`, `The ${serverName(cfg)} key is not valid`), true, 'key');
+  if (!res.ok) throw new AiError(L(`${serverName(cfg)}: error ${res.status} al pedir la lista de modelos`, `${serverName(cfg)}: error ${res.status} while fetching the model list`));
   const data = (await res.json()) as { data?: Array<{ id: string }> };
   return (data.data ?? []).map((m) => m.id);
 }
@@ -340,7 +341,7 @@ export async function testConnection(cfg: AiConfig): Promise<{ ok: boolean; mess
   try {
     models = await listModels(cfg);
   } catch (e) {
-    return { ok: false, message: e instanceof AiError ? e.message : `No se pudo conectar: ${describeNetError(e)}`, models: [] };
+    return { ok: false, message: e instanceof AiError ? e.message : L(`No se pudo conectar: ${describeNetError(e)}`, `Could not connect: ${describeNetError(e)}`), models: [] };
   }
   const tries = modelCandidates(cfg.provider, cfg.model, models).slice(0, 3);
   const problems: string[] = [];
@@ -348,24 +349,25 @@ export async function testConnection(cfg: AiConfig): Promise<{ ok: boolean; mess
     try {
       const parsed = parseHints(await complete({ ...cfg, model }, SAMPLE, withTimeout(60_000)));
       if (!parsed.length) {
-        problems.push(`"${model}" no respondió en el formato esperado`);
+        problems.push(L(`"${model}" no respondió en el formato esperado`, `"${model}" did not answer in the expected format`));
         continue;
       }
       const year = parsed[0].year ? ` (${parsed[0].year})` : '';
-      const switched = model !== wanted ? `${models.includes(wanted) ? '' : `El modelo "${wanted}" ya no existe. `}Ahora uso ${model}. ` : '';
-      return { ok: true, message: `${switched}Conectado. Prueba: "${parsed[0].title}"${year}`, models, ...(model !== wanted ? { model } : {}) };
+      const gone = models.includes(wanted) ? '' : L(`El modelo "${wanted}" ya no existe. `, `The model "${wanted}" no longer exists. `);
+      const switched = model !== wanted ? gone + L(`Ahora uso ${model}. `, `Now using ${model}. `) : '';
+      return { ok: true, message: L(`${switched}Conectado. Prueba: "${parsed[0].title}"${year}`, `${switched}Connected. Test: "${parsed[0].title}"${year}`), models, ...(model !== wanted ? { model } : {}) };
     } catch (e) {
       if (isTimeout(e)) {
-        problems.push(`"${model}" tardó demasiado en responder`);
+        problems.push(L(`"${model}" tardó demasiado en responder`, `"${model}" took too long to respond`));
         continue;
       }
-      const err = e instanceof AiError ? e : new AiError(`No se pudo conectar: ${describeNetError(e)}`, false, 'net');
+      const err = e instanceof AiError ? e : new AiError(L(`No se pudo conectar: ${describeNetError(e)}`, `Could not connect: ${describeNetError(e)}`), false, 'net');
       // Con la clave mala, sin conexión o sin cupo, cambiar de modelo no arregla nada
       if (err.kind === 'key' || err.kind === 'net' || err.kind === 'limit') return { ok: false, message: err.message, models };
       problems.push(err.message);
     }
   }
-  const message = problems.length > 1 ? `Ningún modelo funcionó. ${problems.join('. ')}` : (problems[0] ?? 'No hay modelos disponibles');
+  const message = problems.length > 1 ? L(`Ningún modelo funcionó. ${problems.join('. ')}`, `No model worked. ${problems.join('. ')}`) : (problems[0] ?? L('No hay modelos disponibles', 'No models available'));
   return { ok: false, message, models };
 }
 

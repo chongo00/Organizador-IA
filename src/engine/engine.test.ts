@@ -38,13 +38,13 @@ function moves(plan: Plan): Record<string, string> {
 
 describe('nombres de archivo', () => {
   it.each([
-    ['Interstellar.2014.1080p.BluRay.x264-[@cinema_hd]', { title: 'Interstellar', year: 2014 }],
-    ['Blue Mountain State S03E12 The Corn Field Part I', { title: 'Blue Mountain State', season: 3, episode: 12 }],
-    ['01x05-¡El-Enchiridion_-Hora-de-Aventura', { season: 1, episode: 5 }],
-    ['Youkoso_Jitsuryoku_Shijou_Shugi_no_Kyoushitsu_e_4th_Season_Episodio (2)', { season: 4, episode: 2 }],
-    ['Colony.A.K.A.Gunche.2015', { year: 2015 }],
-    ['Scary Movie 3 (2003)', { title: 'Scary Movie 3', year: 2003 }],
-    ['GOAT (2026) WEB-DL', { title: 'GOAT', year: 2026 }],
+    ['Nosferatu.1922.1080p.BluRay.x264-[@grupo_hd]', { title: 'Nosferatu', year: 1922 }],
+    ['Ciudad Norte S03E12 El Mercado Parte I', { title: 'Ciudad Norte', season: 3, episode: 12 }],
+    ['01x05-¡El-Mapa_-Los-Viajeros', { season: 1, episode: 5 }],
+    ['Kaze_no_Michi_4th_Season_Episodio (2)', { season: 4, episode: 2 }],
+    ['Ciudad.A.K.A.Norte.2015', { year: 2015 }],
+    ['El Viaje 3 (2003)', { title: 'El Viaje 3', year: 2003 }],
+    ['NOVA (2026) WEB-DL', { title: 'NOVA', year: 2026 }],
   ])('%s', (stem, expected) => {
     expect(parseName(stem)).toMatchObject(expected);
   });
@@ -58,19 +58,19 @@ describe('plan sin IA', () => {
   it('carpeta de películas: cada película a su carpeta', async () => {
     const root = path.join(tmp, 'Películas');
     await makeTree(root, [
-      'Interstellar.2014.1080p.BluRay.x264-[@cinema_hd].mkv',
-      'Interstellar.2014.1080p.BluRay.x264-[@cinema_hd].es.srt',
-      'Ted (2012) 1080p.mp4',
-      'Ted 2 (2015) [WEB-DL 1080p] Latino.mp4',
+      'Nosferatu.1922.1080p.BluRay.x264-[@grupo_hd].mkv',
+      'Nosferatu.1922.1080p.BluRay.x264-[@grupo_hd].es.srt',
+      'El Viaje (2012) 1080p.mp4',
+      'El Viaje 2 (2015) [WEB-DL 1080p] Latino.mp4',
       'Thumbs.db',
     ]);
     const plan = await analyzeFolder(root, { options: DEFAULT_OPTIONS });
     expect(plan.profile).toMatchObject({ type: 'dedicated', category: 'peliculas' });
     expect(moves(plan)).toEqual({
-      'Interstellar.2014.1080p.BluRay.x264-[@cinema_hd].mkv': 'Interstellar (2014)/Interstellar (2014).mkv',
-      'Interstellar.2014.1080p.BluRay.x264-[@cinema_hd].es.srt': 'Interstellar (2014)/Interstellar (2014).es.srt',
-      'Ted (2012) 1080p.mp4': 'Ted (Colección)/Ted (2012)/Ted (2012).mp4',
-      'Ted 2 (2015) [WEB-DL 1080p] Latino.mp4': 'Ted (Colección)/Ted 2 (2015)/Ted 2 (2015).mp4',
+      'Nosferatu.1922.1080p.BluRay.x264-[@grupo_hd].mkv': 'Nosferatu (1922)/Nosferatu (1922).mkv',
+      'Nosferatu.1922.1080p.BluRay.x264-[@grupo_hd].es.srt': 'Nosferatu (1922)/Nosferatu (1922).es.srt',
+      'El Viaje (2012) 1080p.mp4': 'El Viaje (Colección)/El Viaje (2012)/El Viaje (2012).mp4',
+      'El Viaje 2 (2015) [WEB-DL 1080p] Latino.mp4': 'El Viaje (Colección)/El Viaje 2 (2015)/El Viaje 2 (2015).mp4',
       'Thumbs.db': '(papelera)',
     });
   });
@@ -81,18 +81,18 @@ describe('plan sin IA', () => {
       'HUNTER -X- HUNTER/Hunter x Hunter 01.mp4',
       'HUNTER -X- HUNTER/Hunter x Hunter 02.mp4',
       'HUNTER -X- HUNTER/Hunter x Hunter 03.mp4',
-      'Blue Mountain State S01E01 Pilot.mkv',
-      'Blue Mountain State S01E02.mkv',
-      'Blue Mountain State S02E01.mkv',
-      'Avatar.2009.720p.BluRay.mkv',
-      'video_2026-04-17_21-04-55.mp4',
+      'Ciudad Norte S01E01 Piloto.mkv',
+      'Ciudad Norte S01E02.mkv',
+      'Ciudad Norte S02E01.mkv',
+      'Metropolis.1927.720p.BluRay.mkv',
+      'VID_20260501_181203.mp4',
     ]);
     const m = moves(await analyzeFolder(root, { options: DEFAULT_OPTIONS }));
     expect(m['HUNTER -X- HUNTER/Hunter x Hunter 03.mp4']).toBe('Anime/Hunter x Hunter/Hunter x Hunter - S01E03.mp4');
-    expect(m['Blue Mountain State S01E01 Pilot.mkv']).toBe('Series/Blue Mountain State/Temporada 1/Blue Mountain State - S01E01 - Pilot.mkv');
-    expect(m['Blue Mountain State S02E01.mkv']).toBe('Series/Blue Mountain State/Temporada 2/Blue Mountain State - S02E01.mkv');
-    expect(m['Avatar.2009.720p.BluRay.mkv']).toBe('Películas/Avatar (2009)/Avatar (2009).mkv');
-    expect(m['video_2026-04-17_21-04-55.mp4']).toBe('Videos/video_2026-04-17_21-04-55.mp4');
+    expect(m['Ciudad Norte S01E01 Piloto.mkv']).toBe('Series/Ciudad Norte/Temporada 1/Ciudad Norte - S01E01 - Piloto.mkv');
+    expect(m['Ciudad Norte S02E01.mkv']).toBe('Series/Ciudad Norte/Temporada 2/Ciudad Norte - S02E01.mkv');
+    expect(m['Metropolis.1927.720p.BluRay.mkv']).toBe('Películas/Metropolis (1927)/Metropolis (1927).mkv');
+    expect(m['VID_20260501_181203.mp4']).toBe('Videos/VID_20260501_181203.mp4');
   });
 
   it('no organiza un disco completo', async () => {

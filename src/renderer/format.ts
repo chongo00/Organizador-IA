@@ -1,38 +1,49 @@
-import { CATEGORIES } from '../engine/constants';
+import { categoryLabel } from '../engine/constants';
 import { formatBytes } from '../engine/text';
 import type { CategoryId, Plan, PlanOp, PlanUnit } from '../engine/types';
+import { L, locale } from '../shared/i18n';
 
 export { formatBytes };
 
-/** Color del lomo de cada categoría */
-export const CAT_COLOR: Record<CategoryId, string> = {
-  peliculas: '#e39b7b',
-  series: '#7fb2e6',
-  anime: '#e58fb5',
-  documentales: '#9ccb8a',
-  shows: '#c3a0e8',
-  videos: '#d9c77a',
-  musica: '#6fcfc6',
-  imagenes: '#f0a3a3',
-  documentos: '#aeb8c4',
-  libros: '#d7a86e',
-  comics: '#f2946f',
-  subtitulos: '#8e9aa8',
-  comprimidos: '#a39e93',
-  programas: '#86a2dc',
-  proyectos: '#8fd19e',
-  otros: '#8a929c',
+export type TapeColor = 'roja' | 'azul' | 'verde' | 'amarilla' | 'negra' | 'blanca';
+
+/** Color de la cinta de etiquetadora de cada categoría: solo los tipos de video llevan color, el resto va en cinta negra */
+export const CAT_TAPE: Record<CategoryId, TapeColor> = {
+  peliculas: 'roja',
+  series: 'azul',
+  anime: 'verde',
+  documentales: 'amarilla',
+  shows: 'amarilla',
+  videos: 'negra',
+  musica: 'negra',
+  imagenes: 'negra',
+  documentos: 'negra',
+  libros: 'negra',
+  comics: 'negra',
+  subtitulos: 'negra',
+  comprimidos: 'negra',
+  programas: 'negra',
+  proyectos: 'negra',
+  otros: 'negra',
 };
 
-export const catLabel = (c: CategoryId) => CATEGORIES[c]?.label ?? c;
+export const catLabel = categoryLabel;
 
+/** Número con su palabra en singular o plural */
 export function plural(n: number, one: string, many: string) {
-  return `${n.toLocaleString('es')} ${n === 1 ? one : many}`;
+  return `${n.toLocaleString(locale())} ${n === 1 ? one : many}`;
 }
+
+/** Número con su palabra en singular o plural, en el idioma actual */
+export function pluralL(n: number, es: [string, string], en: [string, string]) {
+  return L(plural(n, es[0], es[1]), plural(n, en[0], en[1]));
+}
+
+export const fileCount = (n: number) => pluralL(n, ['archivo', 'archivos'], ['file', 'files']);
 
 export function joinList(parts: string[]): string {
   if (parts.length <= 1) return parts[0] ?? '';
-  return `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}`;
+  return `${parts.slice(0, -1).join(', ')} ${L('y', 'and')} ${parts[parts.length - 1]}`;
 }
 
 export function cleanError(e: unknown): string {
@@ -48,33 +59,50 @@ export function describeContents(units: PlanUnit[]): string {
     units.filter(pred).reduce((a, u) => a + count(u), 0);
   const byCat = (c: CategoryId) => (u: PlanUnit) => u.category === c && u.kind !== 'junk' && u.kind !== 'duplicate';
   const parts: string[] = [];
-  const add = (count: number, one: string, many: string) => count > 0 && parts.push(plural(count, one, many));
-  add(n((u) => u.kind === 'movie'), 'película', 'películas');
-  add(n((u) => u.kind === 'series' && u.category === 'series'), 'serie', 'series');
-  add(n((u) => u.kind === 'series' && u.category === 'anime'), 'anime', 'anime');
-  add(n((u) => u.category === 'documentales'), 'documental', 'documentales');
-  add(n((u) => u.category === 'shows'), 'show', 'shows');
-  add(n(byCat('videos'), unitFiles), 'video personal', 'videos personales');
-  add(n(byCat('musica'), unitFiles), 'canción o audio', 'canciones y audios');
-  add(n(byCat('imagenes'), unitFiles), 'imagen', 'imágenes');
-  add(n(byCat('documentos'), unitFiles), 'documento', 'documentos');
-  add(n(byCat('libros'), unitFiles), 'libro', 'libros');
-  add(n(byCat('comics'), unitFiles), 'cómic', 'cómics');
-  add(n(byCat('comprimidos'), unitFiles), 'comprimido', 'comprimidos');
-  add(n(byCat('programas'), unitFiles), 'programa', 'programas');
-  add(n(byCat('proyectos'), unitFiles), 'proyecto', 'proyectos');
-  add(n((u) => byCat('otros')(u) || byCat('subtitulos')(u), unitFiles), 'archivo más', 'archivos más');
+  const add = (count: number, es: [string, string], en: [string, string]) => count > 0 && parts.push(pluralL(count, es, en));
+  add(n((u) => u.kind === 'movie'), ['película', 'películas'], ['movie', 'movies']);
+  add(n((u) => u.kind === 'series' && u.category === 'series'), ['serie', 'series'], ['series', 'series']);
+  add(n((u) => u.kind === 'series' && u.category === 'anime'), ['anime', 'anime'], ['anime', 'anime']);
+  add(n((u) => u.category === 'documentales'), ['documental', 'documentales'], ['documentary', 'documentaries']);
+  add(n((u) => u.category === 'shows'), ['show', 'shows'], ['show', 'shows']);
+  add(n(byCat('videos'), unitFiles), ['video personal', 'videos personales'], ['personal video', 'personal videos']);
+  add(n(byCat('musica'), unitFiles), ['canción o audio', 'canciones y audios'], ['song or audio file', 'songs and audio files']);
+  add(n(byCat('imagenes'), unitFiles), ['imagen', 'imágenes'], ['image', 'images']);
+  add(n(byCat('documentos'), unitFiles), ['documento', 'documentos'], ['document', 'documents']);
+  add(n(byCat('libros'), unitFiles), ['libro', 'libros'], ['book', 'books']);
+  add(n(byCat('comics'), unitFiles), ['cómic', 'cómics'], ['comic', 'comics']);
+  add(n(byCat('comprimidos'), unitFiles), ['comprimido', 'comprimidos'], ['archive', 'archives']);
+  add(n(byCat('programas'), unitFiles), ['programa', 'programas'], ['program', 'programs']);
+  add(n(byCat('proyectos'), unitFiles), ['proyecto', 'proyectos'], ['project', 'projects']);
+  add(n((u) => byCat('otros')(u) || byCat('subtitulos')(u), unitFiles), ['archivo más', 'archivos más'], ['other file', 'other files']);
   return joinList(parts);
 }
 
 export function profileNote(plan: Plan): string {
   const p = plan.profile;
-  if (p.type === 'mixed') return 'Carpeta mixta: primero se agrupa cada película, serie o colección y luego todo va a la carpeta de su tipo.';
-  if (p.single && p.category === 'peliculas') return 'Es la carpeta de una sola película: se ordenan dentro su video, subtítulos y extras.';
-  if (p.single) return 'Es la carpeta de una sola serie: se ordenan sus temporadas y episodios.';
-  if (p.category === 'peliculas') return 'Es una carpeta de películas: cada película va a su propia carpeta con su nombre y año.';
-  if (p.category === 'series' || p.category === 'anime') return 'Es una carpeta de series: cada serie va a su carpeta, con temporadas y episodios numerados.';
-  return `Es una carpeta de ${catLabel(p.category).toLowerCase()}: se ordena dentro de esta misma carpeta.`;
+  if (p.type === 'mixed')
+    return L(
+      'Carpeta mixta: primero se agrupa cada película, serie o colección y luego todo va a la carpeta de su tipo.',
+      'Mixed folder: each movie, series or collection is grouped first, then everything goes to the folder for its type.',
+    );
+  if (p.single && p.category === 'peliculas')
+    return L(
+      'Es la carpeta de una sola película: se ordenan dentro su video, subtítulos y extras.',
+      'This is the folder of a single movie: its video, subtitles and extras are tidied inside it.',
+    );
+  if (p.single) return L('Es la carpeta de una sola serie: se ordenan sus temporadas y episodios.', 'This is the folder of a single series: its seasons and episodes are tidied.');
+  if (p.category === 'peliculas')
+    return L(
+      'Es una carpeta de películas: cada película va a su propia carpeta con su nombre y año.',
+      'This is a movies folder: each movie goes to its own folder with its title and year.',
+    );
+  if (p.category === 'series' || p.category === 'anime')
+    return L(
+      'Es una carpeta de series: cada serie va a su carpeta, con temporadas y episodios numerados.',
+      'This is a series folder: each series goes to its own folder, with numbered seasons and episodes.',
+    );
+  const what = catLabel(p.category).toLowerCase();
+  return L(`Es una carpeta de ${what}: se ordena dentro de esta misma carpeta.`, `This is a folder of ${what}: it is tidied inside this same folder.`);
 }
 
 export function relPath(root: string, p: string): string {
@@ -101,10 +129,11 @@ export function relTime(ts: number): string {
   const d = new Date(ts);
   const today = new Date();
   const sameDay = d.toDateString() === today.toDateString();
-  const time = d.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
-  if (sameDay) return `Hoy, ${time}`;
+  const time = d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+  if (sameDay) return `${L('Hoy', 'Today')}, ${time}`;
   const y = new Date(today);
   y.setDate(today.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return `Ayer, ${time}`;
-  return `${d.toLocaleDateString('es', { day: 'numeric', month: 'long', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' })}, ${time}`;
+  if (d.toDateString() === y.toDateString()) return `${L('Ayer', 'Yesterday')}, ${time}`;
+  const date = d.toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+  return `${date}, ${time}`;
 }

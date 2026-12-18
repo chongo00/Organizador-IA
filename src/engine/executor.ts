@@ -6,6 +6,7 @@
 import { createHash } from 'crypto';
 import { promises as fsp, constants as fsc } from 'fs';
 import path from 'path';
+import { L } from '../shared/i18n';
 import { sanitizeName, stripAccents } from './text';
 import type { ExecutionResult, HistoryEntry, OpResult, Plan, PlanOp, ProgressEvent } from './types';
 
@@ -106,18 +107,18 @@ function errCode(e: unknown): string {
 function friendly(code: string): string {
   switch (code) {
     case 'EBUSY':
-      return 'El archivo está abierto en otro programa';
+      return L('El archivo está abierto en otro programa', 'The file is open in another program');
     case 'EPERM':
     case 'EACCES':
-      return 'Windows no dio permiso para moverlo';
+      return L('Windows no dio permiso para moverlo', 'Windows did not allow moving it');
     case 'ENOENT':
-      return 'El archivo ya no existe';
+      return L('El archivo ya no existe', 'The file no longer exists');
     case 'ENOSPC':
-      return 'No hay espacio suficiente en el disco';
+      return L('No hay espacio suficiente en el disco', 'There is not enough space on the disk');
     case 'ENAMETOOLONG':
-      return 'La ruta es demasiado larga';
+      return L('La ruta es demasiado larga', 'The path is too long');
     case 'EXDEV':
-      return 'Está en otro disco';
+      return L('Está en otro disco', 'It is on another drive');
     default:
       return `Error ${code}`;
   }
@@ -190,7 +191,7 @@ export class Executor {
             clearedReadOnly = true;
             try {
               await fsp.chmod(from, isDir ? 0o777 : 0o666);
-              this.fixes.push('Se quitó el atributo de solo lectura');
+              this.fixes.push(L('Se quitó el atributo de solo lectura', 'The read-only attribute was removed'));
             } catch {
               /* sin permiso para cambiarlo */
             }
@@ -200,12 +201,12 @@ export class Executor {
         }
         if (code === 'EXDEV') {
           await this.copyAcrossDevices(from, target, isDir);
-          this.fixes.push('Se copió entre discos y se verificó el tamaño');
+          this.fixes.push(L('Se copió entre discos y se verificó el tamaño', 'Copied between drives and the size was checked'));
           return target;
         }
         if ((code === 'EEXIST' || code === 'ENOTEMPTY') && attempt < 5) {
           target = await uniquePath(target, this.takenTargets);
-          this.fixes.push('Ya existía un archivo con ese nombre; se agregó un número');
+          this.fixes.push(L('Ya existía un archivo con ese nombre; se agregó un número', 'A file with that name already existed; a number was added'));
           continue;
         }
         if ((code === 'ENAMETOOLONG' || (code === 'ENOENT' && target.length >= 240)) && !shortened) {
@@ -214,7 +215,7 @@ export class Executor {
           const base = path.basename(target, ext);
           const room = Math.max(20, 230 - path.dirname(target).length - ext.length);
           target = path.join(path.dirname(target), `${sanitizeName(base.slice(0, room))}${ext}`);
-          this.fixes.push('Se acortó el nombre porque la ruta era demasiado larga');
+          this.fixes.push(L('Se acortó el nombre porque la ruta era demasiado larga', 'The name was shortened because the path was too long'));
           continue;
         }
         if ((code === 'EINVAL' || code === 'ENOENT') && !asciiFallback && (await exists(from))) {
@@ -251,7 +252,7 @@ export class Executor {
     const base: OpResult = { opId: op.id, status: 'ok', from: op.from, to: op.to };
     this.fixes = [];
     if (!(await exists(op.from))) {
-      return { ...base, status: 'skipped', message: 'El archivo ya no existe (quizá se movió o borró)' };
+      return { ...base, status: 'skipped', message: L('El archivo ya no existe (quizá se movió o borró)', 'The file no longer exists (it may have been moved or deleted)') };
     }
 
     if (op.kind === 'trash') {
@@ -261,13 +262,13 @@ export class Executor {
         await this.journal.write({ type: 'trash', from: op.from });
         return base;
       } catch (e) {
-        return { ...base, status: 'skipped', message: `No se pudo enviar a la papelera: ${friendly(errCode(e))}` };
+        return { ...base, status: 'skipped', message: L(`No se pudo enviar a la papelera: ${friendly(errCode(e))}`, `Could not send it to the Recycle Bin: ${friendly(errCode(e))}`) };
       }
     }
 
     const isDir = op.kind === 'move-dir';
     let target = shortenIfNeeded(op.to);
-    if (target !== op.to) this.fixes.push('Se acortó el nombre porque la ruta era demasiado larga');
+    if (target !== op.to) this.fixes.push(L('Se acortó el nombre porque la ruta era demasiado larga', 'The name was shortened because the path was too long'));
     const caseOnly = target.toLowerCase() === op.from.toLowerCase();
 
     await this.ensureDir(path.dirname(target));
@@ -280,10 +281,10 @@ export class Executor {
         await this.ensureDir(dupDir);
         const first = path.join(dupDir, path.basename(op.from));
         target = (await exists(first)) || this.takenTargets.has(first.toLowerCase()) ? await uniquePath(first, this.takenTargets) : first;
-        this.fixes.push('Ya existía una copia idéntica; esta se apartó en "Duplicados"');
+        this.fixes.push(L('Ya existía una copia idéntica; esta se apartó en "Duplicados"', 'An identical copy already existed; this one was set aside in "Duplicados"'));
       } else {
         target = await uniquePath(target, this.takenTargets);
-        this.fixes.push(`Ya existía "${path.basename(op.to)}"; se guardó como "${path.basename(target)}"`);
+        this.fixes.push(L(`Ya existía "${path.basename(op.to)}"; se guardó como "${path.basename(target)}"`, `"${path.basename(op.to)}" already existed; it was saved as "${path.basename(target)}"`));
       }
     }
 
@@ -403,7 +404,7 @@ export class Executor {
     }
     for (const op of queue) {
       if (cancelled) break;
-      results.push({ opId: op.id, status: 'skipped', from: op.from, to: op.to, message: 'El destino estaba ocupado' });
+      results.push({ opId: op.id, status: 'skipped', from: op.from, to: op.to, message: L('El destino estaba ocupado', 'The destination was already taken') });
     }
 
     // Segundo intento para archivos que estaban abiertos en otro programa
@@ -416,12 +417,12 @@ export class Executor {
         if (!op) continue;
         const again = await this.runOp(op);
         if (again !== 'defer' && (again.status === 'ok' || again.status === 'fixed')) {
-          Object.assign(r, again, { status: 'fixed', message: 'Estaba en uso; se movió al reintentar' });
+          Object.assign(r, again, { status: 'fixed', message: L('Estaba en uso; se movió al reintentar', 'It was in use; it moved on the second try') });
         }
       }
     }
 
-    this.opts.onProgress?.({ phase: 'cleanup', current: processed, total: ops.length, message: 'Eliminando carpetas vacías...' });
+    this.opts.onProgress?.({ phase: 'cleanup', current: processed, total: ops.length, message: L('Eliminando carpetas vacías...', 'Removing empty folders...') });
     const movedSources = results.filter((r) => r.status === 'ok' || r.status === 'fixed').map((r) => r.from);
     const removedDirs = cancelled ? 0 : await this.cleanupDirs(movedSources);
 
@@ -433,7 +434,7 @@ export class Executor {
     };
     await this.journal.write({ type: 'end', ...summary, cancelled });
     await this.journal.close();
-    this.opts.onProgress?.({ phase: 'done', current: ops.length, total: ops.length, message: 'Listo' });
+    this.opts.onProgress?.({ phase: 'done', current: ops.length, total: ops.length, message: L('Listo', 'Done') });
 
     return {
       journalId: this.journalId,
@@ -484,8 +485,10 @@ export async function listHistory(journalDir: string): Promise<HistoryEntry[]> {
     const end = lines.find((l) => l.type === 'end') as Extract<JournalLine, { type: 'end' }> | undefined;
     const undone = lines.some((l) => l.type === 'undone');
     const summary = end
-      ? `${moves} archivos movidos${end.fixed ? `, ${end.fixed} arreglados solos` : ''}${end.skipped + end.failed ? `, ${end.skipped + end.failed} sin mover` : ''}`
-      : `${moves} archivos movidos (interrumpido)`;
+      ? L(`${moves} archivos movidos`, `${moves} files moved`) +
+        (end.fixed ? L(`, ${end.fixed} arreglados solos`, `, ${end.fixed} fixed automatically`) : '') +
+        (end.skipped + end.failed ? L(`, ${end.skipped + end.failed} sin mover`, `, ${end.skipped + end.failed} not moved`) : '')
+      : L(`${moves} archivos movidos (interrumpido)`, `${moves} files moved (interrupted)`);
     out.push({ id: header.id, root: header.root, createdAt: header.createdAt, ops: moves, undone, summary });
   }
   return out.sort((a, b) => b.createdAt - a.createdAt);
@@ -498,7 +501,7 @@ export async function undoJournal(
 ): Promise<{ restored: number; failed: number; messages: string[] }> {
   const file = path.join(journalDir, `${id}.jsonl`);
   const lines = await readJournal(file);
-  if (lines.some((l) => l.type === 'undone')) return { restored: 0, failed: 0, messages: ['Ya se había deshecho'] };
+  if (lines.some((l) => l.type === 'undone')) return { restored: 0, failed: 0, messages: [L('Ya se había deshecho', 'It had already been undone')] };
   const reversed = lines.filter((l) => l.type === 'move' || l.type === 'mkdir' || l.type === 'rmdir').reverse();
   let restored = 0;
   let failed = 0;
@@ -507,12 +510,12 @@ export async function undoJournal(
   let i = 0;
   for (const l of reversed) {
     i++;
-    if (i % 10 === 0) onProgress?.({ phase: 'undo', current: i, total, message: 'Deshaciendo cambios...' });
+    if (i % 10 === 0) onProgress?.({ phase: 'undo', current: i, total, message: L('Deshaciendo cambios...', 'Undoing changes...') });
     try {
       if (l.type === 'move') {
         if (!(await exists(l.to))) {
           failed++;
-          messages.push(`No se encontró ${path.basename(l.to)}`);
+          messages.push(L(`No se encontró ${path.basename(l.to)}`, `${path.basename(l.to)} was not found`));
           continue;
         }
         await fsp.mkdir(path.dirname(l.from), { recursive: true });
@@ -544,8 +547,8 @@ export async function undoJournal(
     }
   }
   const trashed = lines.filter((l) => l.type === 'trash').length;
-  if (trashed) messages.push(`${trashed} archivo(s) basura siguen en la Papelera de reciclaje`);
+  if (trashed) messages.push(L(`${trashed} archivo(s) basura siguen en la Papelera de reciclaje`, `${trashed} junk file(s) are still in the Recycle Bin`));
   await fsp.appendFile(file, `${JSON.stringify({ type: 'undone', at: Date.now(), restored, failed })}\n`);
-  onProgress?.({ phase: 'done', current: total, total, message: 'Listo' });
+  onProgress?.({ phase: 'done', current: total, total, message: L('Listo', 'Done') });
   return { restored, failed, messages };
 }

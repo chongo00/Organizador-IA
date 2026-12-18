@@ -1,9 +1,9 @@
-# Organizador IA
+# Sortify
 
-Programa de escritorio para Windows que ordena carpetas por sí mismo. Le das una carpeta y:
+(Antes se llamaba Organizador IA.) Programa de escritorio para Windows que ordena cualquier carpeta por sí mismo, en español o en inglés. Le das una carpeta y:
 
-- **Carpeta de películas:** cada película va a su propia carpeta con su nombre y año (`Interstellar (2014)/Interstellar (2014).mkv`), con sus subtítulos y extras. Las sagas se juntan en una colección (`Ted (Colección)`).
-- **Carpeta de series o anime:** cada serie queda con sus temporadas y los episodios renombrados (`Adventure Time/Temporada 2/Adventure Time - S02E01 - Título.mp4`), aunque los archivos solo tengan un número suelto (`Hunter x Hunter 03.mp4`, `11 hora de aventura.mp4`, `Episodio (3).mp4`).
+- **Carpeta de películas:** cada película va a su propia carpeta con su nombre y año (`Nosferatu (1922)/Nosferatu (1922).mkv`), con sus subtítulos y extras. Las sagas se juntan en una colección (`El Viaje (Colección)`).
+- **Carpeta de series o anime:** cada serie queda con sus temporadas y los episodios renombrados (`Los Viajeros/Temporada 2/Los Viajeros - S02E05 - El puerto.mp4`), aunque los archivos solo tengan un número suelto (`Hunter x Hunter 03.mp4`, `11 los viajeros.mp4`, `Episodio (3).mp4`).
 - **Carpeta mixta:** primero agrupa cada película, serie o colección, y luego lo manda todo a carpetas por tipo: Películas, Series, Anime, Documentales, Videos, Música, Imágenes, Documentos, Libros, Comprimidos, Programas...
 
 Mueve y renombra los archivos él mismo; no hace falta pegar ningún script. Antes de mover nada te muestra el plan, salvo que actives el modo automático en Ajustes.

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64">
+  <!-- Del desorden al orden: tres tiras de cinta que se van enderezando -->
+  <rect width="64" height="64" rx="14" fill="#15233A"/>
+  <rect x="21" y="16" width="8" height="32" rx="1.6" fill="#5F6D80" transform="rotate(-22 25 48)"/>
+  <rect x="33" y="16" width="8" height="32" rx="1.6" fill="#A9B4C1" transform="rotate(-10 37 48)"/>
+  <rect x="45" y="16" width="8" height="32" rx="1.6" fill="#F2C230"/>
+</svg>

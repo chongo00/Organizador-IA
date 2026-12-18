@@ -1,4 +1,5 @@
 import type { ProgressEvent } from '../../engine/types';
+import { L, locale } from '../../shared/i18n';
 
 interface Props {
   mode: 'analyze' | 'execute' | 'undo';
@@ -7,25 +8,26 @@ interface Props {
   onCancel?: () => void;
 }
 
-const PHASE_TEXT: Record<ProgressEvent['phase'], string> = {
-  scan: 'Leyendo carpetas y archivos',
-  plan: 'Reconociendo películas, series y episodios',
-  ai: 'Revisando los nombres difíciles con IA',
-  execute: 'Moviendo y renombrando archivos',
-  cleanup: 'Quitando carpetas que quedaron vacías',
-  undo: 'Devolviendo cada archivo a su sitio',
-  done: 'Terminando',
-};
+const phaseText = (): Record<ProgressEvent['phase'], string> => ({
+  scan: L('Leyendo carpetas y archivos', 'Reading folders and files'),
+  plan: L('Reconociendo qué es cada archivo', 'Working out what each file is'),
+  ai: L('Revisando los nombres difíciles con IA', 'Checking tricky names with AI'),
+  execute: L('Moviendo y renombrando archivos', 'Moving and renaming files'),
+  cleanup: L('Quitando carpetas que quedaron vacías', 'Removing folders left empty'),
+  undo: L('Devolviendo cada archivo a su sitio', 'Putting each file back'),
+  done: L('Terminando', 'Finishing'),
+});
 
 export function ProgressScreen({ mode, title, progress, onCancel }: Props) {
   const p = progress;
+  const PHASE_TEXT = phaseText();
   const determinate = !!p && p.total > 0 && p.phase !== 'scan';
   const pct = determinate ? Math.min(100, Math.round((p!.current / p!.total) * 100)) : 0;
 
   let count = '';
-  if (p?.phase === 'scan') count = `${p.current.toLocaleString('es')} archivos encontrados`;
-  else if (determinate && p?.phase === 'ai') count = `${p.current} de ${p.total} títulos`;
-  else if (determinate) count = `${p!.current.toLocaleString('es')} de ${p!.total.toLocaleString('es')}`;
+  if (p?.phase === 'scan') count = L(`${p.current.toLocaleString(locale())} archivos encontrados`, `${p.current.toLocaleString(locale())} files found`);
+  else if (determinate && p?.phase === 'ai') count = L(`${p.current} de ${p.total} títulos`, `${p.current} of ${p.total} titles`);
+  else if (determinate) count = `${p!.current.toLocaleString(locale())} ${L('de', 'of')} ${p!.total.toLocaleString(locale())}`;
 
   return (
     <div className="progress-page">
@@ -47,7 +49,7 @@ export function ProgressScreen({ mode, title, progress, onCancel }: Props) {
         </div>
         {onCancel && (
           <button className="btn" onClick={onCancel}>
-            {mode === 'execute' ? 'Detener' : 'Cancelar'}
+            {mode === 'execute' ? L('Detener', 'Stop') : L('Cancelar', 'Cancel')}
           </button>
         )}
       </div>

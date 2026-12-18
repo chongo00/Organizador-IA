@@ -1,8 +1,9 @@
-// API simulada para ver la interfaz en un navegador (npm run dev). En la app real no se usa.
+// API simulada para ver la interfaz en un navegador (npm run dev). Solo existe en desarrollo:
+// no entra en la app instalada. Todos los nombres son inventados o de obras de dominio público.
 import type { OrganizerApi, PublicSettings } from '../shared/api';
 import { DEFAULT_OPTIONS, type HistoryEntry, type Plan, type PlanUnit, type ProgressEvent } from '../engine/types';
 
-const ROOT = 'F:\\telegram descargas backup';
+const ROOT = 'D:\\Descargas';
 
 function op(i: number, from: string, to: string, size = 900_000_000) {
   return { id: `o${i}`, kind: 'move' as const, from: `${ROOT}\\${from}`, to: to ? `${ROOT}\\${to}` : '', size };
@@ -15,12 +16,12 @@ function samplePlan(): Plan {
       id: 'u1',
       kind: 'movie',
       category: 'peliculas',
-      title: 'Interstellar',
-      year: 2014,
-      destRel: 'Películas\\Interstellar (2014)',
+      title: 'Nosferatu',
+      year: 1922,
+      destRel: 'Películas\\Nosferatu (1922)',
       ops: [
-        op(i++, 'Películas\\Interstellar.2014.1080p.BluRay.x264-[@cinema_hd].mkv', 'Películas\\Interstellar (2014)\\Interstellar (2014).mkv', 2_400_000_000),
-        op(i++, 'Películas\\Interstellar Subs.rar', 'Películas\\Interstellar (2014)\\Interstellar Subs.rar', 90_000),
+        op(i++, 'Nosferatu.1922.1080p.BluRay.x264-GRUPO.mkv', 'Películas\\Nosferatu (1922)\\Nosferatu (1922).mkv', 2_400_000_000),
+        op(i++, 'Nosferatu.1922.es.srt', 'Películas\\Nosferatu (1922)\\Nosferatu (1922).es.srt', 90_000),
       ],
       unchanged: 0,
     },
@@ -28,22 +29,27 @@ function samplePlan(): Plan {
       id: 'u2',
       kind: 'movie',
       category: 'peliculas',
-      title: 'Ted',
-      year: 2012,
-      collection: 'Ted (Colección)',
-      destRel: 'Películas\\Ted (Colección)\\Ted (2012)',
-      ops: [op(i++, 'Películas\\Ted_2012_LATINO.mp4', 'Películas\\Ted (Colección)\\Ted (2012)\\Ted (2012).mp4')],
+      title: 'El Viaje 2',
+      year: 2017,
+      collection: 'El Viaje (Colección)',
+      destRel: 'Películas\\El Viaje (Colección)\\El Viaje 2 (2017)',
+      ops: [op(i++, 'El.Viaje.2.2017.WEB-DL.mp4', 'Películas\\El Viaje (Colección)\\El Viaje 2 (2017)\\El Viaje 2 (2017).mp4')],
       unchanged: 0,
     },
     {
       id: 'u3',
       kind: 'series',
       category: 'series',
-      title: 'Adventure Time',
-      destRel: 'Series\\Adventure Time',
-      detail: '7 temporadas, 211 episodios',
-      ops: Array.from({ length: 24 }, (_, k) =>
-        op(i++, `Adventure Time\\temp 2\\02x${String(k + 1).padStart(2, '0')}- Episodio - Hora de Aventura Online.mp4`, `Series\\Adventure Time\\Temporada 2\\Adventure Time - S02E${String(k + 1).padStart(2, '0')}.mp4`, 80_000_000),
+      title: 'Los Viajeros',
+      destRel: 'Series\\Los Viajeros',
+      detail: '3 temporadas, 30 episodios',
+      ops: Array.from({ length: 10 }, (_, k) =>
+        op(
+          i++,
+          `los viajeros\\temporada 2\\2x${String(k + 1).padStart(2, '0')}.mp4`,
+          `Series\\Los Viajeros\\Temporada 2\\Los Viajeros - S02E${String(k + 1).padStart(2, '0')}.mp4`,
+          80_000_000,
+        ),
       ),
       unchanged: 0,
     },
@@ -51,12 +57,12 @@ function samplePlan(): Plan {
       id: 'u4',
       kind: 'series',
       category: 'series',
-      title: 'Blue Mountain State',
-      destRel: 'Series\\Blue Mountain State',
-      detail: '3 temporadas, 39 episodios',
+      title: 'Ciudad Norte',
+      destRel: 'Series\\Ciudad Norte',
+      detail: '1 temporada, 8 episodios',
       ops: [
-        op(i++, 'Blue Mountain State S03E12 The Corn Field Part I.mkv', 'Series\\Blue Mountain State\\Temporada 3\\Blue Mountain State - S03E12 - The Corn Field Part I.mkv'),
-        op(i++, 'Blue Mountain State S03E12 The Corn Field Part I.es.srt', 'Series\\Blue Mountain State\\Temporada 3\\Blue Mountain State - S03E12 - The Corn Field Part I.es.srt', 40_000),
+        op(i++, 'Ciudad.Norte.S01E04.El.mercado.mkv', 'Series\\Ciudad Norte\\Ciudad Norte - S01E04 - El mercado.mkv'),
+        op(i++, 'Ciudad.Norte.S01E04.El.mercado.es.srt', 'Series\\Ciudad Norte\\Ciudad Norte - S01E04 - El mercado.es.srt', 40_000),
       ],
       unchanged: 0,
     },
@@ -64,62 +70,66 @@ function samplePlan(): Plan {
       id: 'u5',
       kind: 'series',
       category: 'anime',
-      title: 'Hunter x Hunter',
-      destRel: 'Anime\\Hunter x Hunter',
-      detail: '1 temporada, 144 episodios',
+      title: 'Kaze no Michi',
+      destRel: 'Anime\\Kaze no Michi',
+      detail: '1 temporada, 12 episodios',
       ops: [
-        op(i++, 'HUNTER -X- HUNTER\\Hunter x Hunter 03.mp4', 'Anime\\Hunter x Hunter\\Hunter x Hunter - S01E003.mp4', 120_000_000),
-        op(i++, 'HUNTER -X- HUNTER\\Hunter x Hunter 123.mp4', 'Anime\\Hunter x Hunter\\Hunter x Hunter - S01E123.mp4', 120_000_000),
+        op(i++, 'kaze no michi\\kaze no michi 07.mp4', 'Anime\\Kaze no Michi\\Kaze no Michi - S01E07.mp4', 120_000_000),
+        op(i++, 'kaze no michi\\kaze no michi 08.mp4', 'Anime\\Kaze no Michi\\Kaze no Michi - S01E08.mp4', 120_000_000),
       ],
       unchanged: 0,
     },
     {
       id: 'u6',
       kind: 'series',
-      category: 'anime',
-      title: 'Youkoso Jitsuryoku Shijou Shugi no Kyoushitsu e',
-      destRel: 'Anime\\Youkoso Jitsuryoku Shijou Shugi no Kyoushitsu e',
-      detail: '1 temporada, 3 episodios',
-      ops: [op(i++, 'Youkoso\\Youkoso_Jitsuryoku_Shijou_Shugi_no_Kyoushitsu_e_4th_Season_Episodio (3).mp4', 'Anime\\Youkoso Jitsuryoku Shijou Shugi no Kyoushitsu e\\Youkoso Jitsuryoku Shijou Shugi no Kyoushitsu e - S04E03.mp4')],
+      category: 'documentales',
+      title: 'Oceanos',
+      destRel: 'Documentales\\Oceanos',
+      detail: '1 temporada, 4 episodios',
+      ops: [op(i++, 'Oceanos.S01E01.720p.WEB.mkv', 'Documentales\\Oceanos\\Oceanos - S01E01.mkv')],
       unchanged: 0,
     },
     {
       id: 'u7',
-      kind: 'series',
-      category: 'documentales',
-      title: 'The Dinosaurs',
-      destRel: 'Documentales\\The Dinosaurs',
-      detail: '1 temporada, 4 episodios',
-      ops: [op(i++, 'The.Dinosaurs.S01E01.720p.WEB.mkv', 'Documentales\\The Dinosaurs\\The Dinosaurs - S01E01.mkv')],
+      kind: 'video',
+      category: 'videos',
+      title: 'Videos personales y clips',
+      destRel: 'Videos',
+      ops: [op(i++, 'VID_20260501_181203.mp4', 'Videos\\VID_20260501_181203.mp4', 30_000_000)],
       unchanged: 0,
     },
     {
       id: 'u8',
-      kind: 'video',
-      category: 'videos',
-      title: 'Videos personales',
-      destRel: 'Videos',
-      ops: [op(i++, 'video_2026-04-17_21-04-55.mp4', 'Videos\\video_2026-04-17_21-04-55.mp4', 30_000_000)],
+      kind: 'file-group',
+      category: 'documentos',
+      title: 'Documentos sueltos',
+      destRel: 'Documentos',
+      detail: '3 archivos',
+      ops: [
+        op(i++, 'Factura luz julio 2026.pdf', 'Documentos\\Factura luz julio 2026.pdf', 200_000),
+        op(i++, 'presupuesto.xlsx', 'Documentos\\presupuesto.xlsx', 40_000),
+        op(i++, 'contrato_alquiler.docx', 'Documentos\\contrato_alquiler.docx', 60_000),
+      ],
       unchanged: 0,
     },
     {
       id: 'u9',
       kind: 'duplicate',
       category: 'otros',
-      title: 'Copias repetidas',
+      title: 'Duplicados exactos',
       destRel: 'Duplicados',
-      detail: 'Mismo episodio y mismo tamaño que otro archivo',
-      ops: [op(i++, 'Fate strange Fake\\Fate⁄strange Fake Episodio 10  (2).mp4', 'Duplicados\\Fate⁄strange Fake Episodio 10  (2).mp4')],
+      detail: '1 copia idéntica (puedes borrarla)',
+      ops: [op(i++, 'los viajeros\\2x03 (copia).mp4', 'Duplicados\\2x03 (copia).mp4')],
       unchanged: 0,
     },
     {
       id: 'u10',
       kind: 'junk',
       category: 'otros',
-      title: 'Archivos basura',
+      title: 'Archivos basura del sistema',
       destRel: '',
-      detail: 'Van a la papelera de reciclaje',
-      ops: [{ id: 'oj', kind: 'trash', from: `${ROOT}\\Películas\\Mi amor perdido\\Thumbs.db`, to: '', size: 9000 }],
+      detail: '1 archivo (Thumbs.db, desktop.ini...)',
+      ops: [{ id: 'oj', kind: 'trash', from: `${ROOT}\\Fotos\\Thumbs.db`, to: '', size: 9000 }],
       unchanged: 0,
     },
   ];
@@ -127,7 +137,7 @@ function samplePlan(): Plan {
   return {
     id: `plan-${Date.now()}`,
     root: ROOT,
-    rootName: 'telegram descargas backup',
+    rootName: 'Descargas',
     createdAt: Date.now(),
     profile: { type: 'mixed' },
     units,
@@ -145,13 +155,15 @@ export function createMockApi(): OrganizerApi {
     options: DEFAULT_OPTIONS,
     autoOrganize: false,
     ai: { enabled: true, provider: 'gemini', models: {} },
-    recent: [ROOT, 'D:\\Descargas\\Series', 'E:\\Música vieja'],
-    keys: { gemini: 'AIzaSy…x9Q2' },
+    recent: [ROOT, 'D:\\Documentos', 'E:\\Fotos'],
+    keys: { gemini: 'AIzaSy…ABCD' },
     encrypted: true,
+    // En la vista previa del navegador el idioma se elige con ?lang=en
+    ui: { theme: 'system', language: new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'es' },
   };
   const history: HistoryEntry[] = [
-    { id: 'h1', root: 'D:\\Descargas\\Series', createdAt: Date.now() - 86_400_000, ops: 212, undone: false, summary: '212 archivos movidos, 3 arreglados solos' },
-    { id: 'h2', root: 'E:\\Música vieja', createdAt: Date.now() - 5 * 86_400_000, ops: 1830, undone: true, summary: '1830 archivos movidos' },
+    { id: 'h1', root: 'D:\\Documentos', createdAt: Date.now() - 86_400_000, ops: 212, undone: false, summary: '212 archivos movidos, 3 arreglados solos' },
+    { id: 'h2', root: 'E:\\Fotos', createdAt: Date.now() - 5 * 86_400_000, ops: 1830, undone: true, summary: '1830 archivos movidos' },
   ];
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   let cancelled = false;
@@ -163,7 +175,7 @@ export function createMockApi(): OrganizerApi {
       cancelled = false;
       for (let n = 0; n <= 864; n += 48) {
         if (cancelled) throw new Error('Cancelado');
-        emit({ phase: 'scan', current: n, total: 0, message: 'Adventure Time\\temp 4' });
+        emit({ phase: 'scan', current: n, total: 0, message: 'Fotos\\2026' });
         await wait(60);
       }
       emit({ phase: 'ai', current: 30, total: 60, message: 'Consultando Google Gemini...' });
@@ -175,7 +187,7 @@ export function createMockApi(): OrganizerApi {
       const total = 864 - skip.length * 10;
       for (let n = 0; n <= total; n += 36) {
         if (cancelled) break;
-        emit({ phase: 'execute', current: n, total, message: `Hunter x Hunter ${n}.mp4` });
+        emit({ phase: 'execute', current: n, total, message: `archivo ${n}.mp4` });
         await wait(50);
       }
       emit({ phase: 'done', current: total, total, message: 'Listo' });
@@ -190,9 +202,9 @@ export function createMockApi(): OrganizerApi {
         durationMs: 2400,
         cancelled,
         issues: [
-          { opId: 'a', status: 'fixed', from: `${ROOT}\\matrix.mkv`, to: `${ROOT}\\Películas\\Matrix (1999)\\Matrix (1999) (2).mkv`, message: 'Ya existía "Matrix (1999).mkv"; se guardó como "Matrix (1999) (2).mkv"' },
-          { opId: 'b', status: 'fixed', from: `${ROOT}\\solo lectura.mkv`, to: `${ROOT}\\Películas\\X\\X.mkv`, message: 'Se quitó el atributo de solo lectura' },
-          { opId: 'c', status: 'skipped', from: `${ROOT}\\abierto en VLC.mkv`, to: `${ROOT}\\Películas\\Y\\Y.mkv`, message: 'El archivo está abierto en otro programa' },
+          { opId: 'a', status: 'fixed', from: `${ROOT}\\nosferatu.mkv`, to: `${ROOT}\\Películas\\Nosferatu (1922)\\Nosferatu (1922) (2).mkv`, message: 'Ya existía "Nosferatu (1922).mkv"; se guardó como "Nosferatu (1922) (2).mkv"' },
+          { opId: 'b', status: 'fixed', from: `${ROOT}\\solo lectura.pdf`, to: `${ROOT}\\Documentos\\solo lectura.pdf`, message: 'Se quitó el atributo de solo lectura' },
+          { opId: 'c', status: 'skipped', from: `${ROOT}\\presentacion.pptx`, to: `${ROOT}\\Documentos\\presentacion.pptx`, message: 'El archivo está abierto en otro programa' },
         ],
       };
     },
@@ -208,7 +220,7 @@ export function createMockApi(): OrganizerApi {
     },
     getSettings: async () => settings,
     saveSettings: async (patch) => {
-      settings = { ...settings, ...patch, options: { ...settings.options, ...patch.options }, ai: { ...settings.ai, ...patch.ai } };
+      settings = { ...settings, ...patch, options: { ...settings.options, ...patch.options }, ai: { ...settings.ai, ...patch.ai }, ui: { ...settings.ui, ...patch.ui } };
       return settings;
     },
     setKey: async (provider, key) => {
@@ -223,7 +235,7 @@ export function createMockApi(): OrganizerApi {
     },
     testAi: async () => {
       await wait(700);
-      return { ok: true, message: 'Conectado. Prueba: "Interstellar" (2014)', models: ['gemini-2.5-flash', 'gemini-2.5-pro'] };
+      return { ok: true, message: 'Conectado. Prueba: "Nosferatu" (1922)', models: ['gemini-2.5-flash', 'gemini-2.5-pro'] };
     },
     openPath: async () => {},
     openExternal: async () => {},

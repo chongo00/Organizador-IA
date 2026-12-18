@@ -2,6 +2,7 @@
 
 import { promises as fsp } from 'fs';
 import path from 'path';
+import { L } from '../shared/i18n';
 import { getAiHints, PROVIDERS, type AiConfig } from './ai';
 import { aiCandidates, applyAiHints, collect, layout } from './planner';
 import { scanFolder } from './scan';
@@ -26,14 +27,14 @@ export async function analyzeFolder(root: string, opts: AnalyzeOptions): Promise
   if (path.parse(abs).root === abs) throw new Error('Por seguridad no se organiza un disco completo; elige una carpeta dentro del disco');
 
   const emit = opts.onProgress ?? (() => {});
-  emit({ phase: 'scan', current: 0, total: 0, message: 'Leyendo carpetas...' });
+  emit({ phase: 'scan', current: 0, total: 0, message: L('Leyendo carpetas...', 'Reading folders...') });
   const tree = await scanFolder(abs, {
     signal: opts.signal,
     onProgress: (n, dir) => emit({ phase: 'scan', current: n, total: 0, message: path.basename(dir) || dir }),
   });
   if (opts.signal?.cancelled) throw new Error('Cancelado');
 
-  emit({ phase: 'plan', current: 0, total: 0, message: 'Reconociendo películas, series y episodios...' });
+  emit({ phase: 'plan', current: 0, total: 0, message: L('Reconociendo películas, series y episodios...', 'Recognizing movies, series and episodes...') });
   const c = collect(abs, tree);
 
   let aiInfo: Plan['ai'];
@@ -43,9 +44,9 @@ export async function analyzeFolder(root: string, opts: AnalyzeOptions): Promise
     if (cands.length) {
       const ctl = new AbortController();
       const timer = setInterval(() => opts.signal?.cancelled && ctl.abort(), 300);
-      emit({ phase: 'ai', current: 0, total: cands.length, message: `Consultando ${PROVIDERS[cfg.provider].label}...` });
+      emit({ phase: 'ai', current: 0, total: cands.length, message: L(`Consultando ${PROVIDERS[cfg.provider].label}...`, `Asking ${PROVIDERS[cfg.provider].label}...`) });
       try {
-        const r = await getAiHints(cands, cfg, (done, total) => emit({ phase: 'ai', current: done, total, message: `Consultando ${PROVIDERS[cfg.provider].label}...` }), ctl.signal);
+        const r = await getAiHints(cands, cfg, (done, total) => emit({ phase: 'ai', current: done, total, message: L(`Consultando ${PROVIDERS[cfg.provider].label}...`, `Asking ${PROVIDERS[cfg.provider].label}...`) }), ctl.signal);
         const improved = applyAiHints(c, r.hints);
         aiInfo = { provider: PROVIDERS[cfg.provider].label, model: r.model, improved, error: r.error };
       } catch (e) {
@@ -58,6 +59,6 @@ export async function analyzeFolder(root: string, opts: AnalyzeOptions): Promise
 
   const plan = layout(c, opts.options);
   if (aiInfo) plan.ai = aiInfo;
-  emit({ phase: 'done', current: 1, total: 1, message: 'Listo' });
+  emit({ phase: 'done', current: 1, total: 1, message: L('Listo', 'Done') });
   return plan;
 }

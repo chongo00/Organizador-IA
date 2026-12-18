@@ -6,9 +6,11 @@
 // Fase 3 (layout): calcula la estructura final y las operaciones de mover/renombrar.
 
 import path from 'path';
+import { L } from '../shared/i18n';
 import {
   CATEGORIES,
   CATEGORY_ORDER,
+  categoryLabel,
   GENERIC_VIDEO_PATTERNS,
   IMAGE_EXT,
   JUNK_NAMES,
@@ -209,7 +211,7 @@ function dominantCategory(dir: DirNode): CategoryId {
   return best;
 }
 
-/** Quita de los títulos de episodio el texto repetido en casi todos ("Hora de Aventura Online") */
+/** Quita de los títulos de episodio el texto repetido en casi todos (el nombre de la web de origen, por ejemplo "Ver Online") */
 function cleanEpisodeTitles(eps: Episode[], seriesTitle: string): void {
   const withTitle = eps.filter((e) => e.epTitle);
   const seriesKey = wordsKey(seriesTitle);
@@ -251,7 +253,7 @@ function cleanEpisodeTitles(eps: Episode[], seriesTitle: string): void {
         for (let i = 0; i + gramWords.length <= lower.length; i++) {
           if (lower.slice(i, i + gramWords.length).join(' ') === bestGram) {
             let rest = toks.slice(i + gramWords.length);
-            // "... Hora de Aventura Online 2" -> también se va el número suelto
+            // "... Ver Online 2" -> también se va el número suelto
             if (rest.length === 1 && /^\d{1,2}$/.test(rest[0])) rest = [];
             const kept = [...toks.slice(0, i), ...rest];
             e.epTitle = kept
@@ -464,7 +466,7 @@ export function collect(root: string, tree: DirNode): Collected {
   // ---- Series ----
   const episodes = liveVideos.filter((v) => v.kind === 'episode');
   const fileTitleOf = (v: VideoItem) => (v.p.episode !== undefined || v.p.bareEpisodeKeyword ? v.p.title : v.p.numbered?.title ?? v.p.title);
-  // Clave dominante por carpeta de título (para "BMS" -> "Blue Mountain State")
+  // Clave dominante por carpeta de título (para "CN" -> "Ciudad Norte")
   const dirKeyVotes = new Map<DirNode, Map<string, number>>();
   const isExplicit = (v: VideoItem) => v.p.episode !== undefined || !!v.p.bareEpisodeKeyword;
   for (const v of episodes) {
@@ -1059,7 +1061,12 @@ export function layout(c: Collected, options: OrganizeOptions): Plan {
       makeOp(lc, unit, other, joinRel(movieDir, `${sanitizeName(other.stem)}${other.ext ? `.${other.ext}` : ''}`));
     }
     const n = m.videos.length;
-    unit.detail = [m.year ? '' : 'Sin año', n > 1 ? `${n} partes o versiones` : '', m.attachments.length ? `${m.attachments.length} extra${m.attachments.length > 1 ? 's' : ''} (subtítulos, portada...)` : '']
+    const extras = m.attachments.length;
+    unit.detail = [
+      m.year ? '' : L('Sin año', 'No year'),
+      n > 1 ? L(`${n} partes o versiones`, `${n} parts or versions`) : '',
+      extras ? L(`${extras} extra${extras > 1 ? 's' : ''} (subtítulos, portada...)`, `${extras} extra${extras > 1 ? 's' : ''} (subtitles, poster...)`) : '',
+    ]
       .filter(Boolean)
       .join(', ') || undefined;
     units.push(unit);
@@ -1124,8 +1131,8 @@ export function layout(c: Collected, options: OrganizeOptions): Plan {
     }
     const epCount = s.episodes.length;
     unit.detail = [
-      seasons.size > 1 ? `${seasons.size} temporadas` : `Temporada ${[...seasons][0] ?? 1}`,
-      `${epCount} episodio${epCount === 1 ? '' : 's'}`,
+      seasons.size > 1 ? L(`${seasons.size} temporadas`, `${seasons.size} seasons`) : L(`Temporada ${[...seasons][0] ?? 1}`, `Season ${[...seasons][0] ?? 1}`),
+      L(`${epCount} episodio${epCount === 1 ? '' : 's'}`, `${epCount} episode${epCount === 1 ? '' : 's'}`),
     ].join(', ');
     units.push(unit);
   }
@@ -1138,7 +1145,7 @@ export function layout(c: Collected, options: OrganizeOptions): Plan {
       id: 'videos',
       kind: 'video',
       category: cat,
-      title: 'Videos personales y clips',
+      title: L('Videos personales y clips', 'Personal videos and clips'),
       destRel: base,
       ops: [],
       unchanged: 0,
@@ -1163,7 +1170,9 @@ export function layout(c: Collected, options: OrganizeOptions): Plan {
       destRel: finalRel,
       ops: [],
       unchanged: 0,
-      detail: f.dir.bundle ? 'Se mueve completa' : `Carpeta completa con ${f.dir.totalFiles} archivo${f.dir.totalFiles === 1 ? '' : 's'}`,
+      detail: f.dir.bundle
+        ? L('Se mueve completa', 'Moves as a whole')
+        : L(`Carpeta completa con ${f.dir.totalFiles} archivo${f.dir.totalFiles === 1 ? '' : 's'}`, `Whole folder with ${f.dir.totalFiles} file${f.dir.totalFiles === 1 ? '' : 's'}`),
     };
     if (to.toLowerCase() !== f.dir.abs.toLowerCase() || to !== f.dir.abs) {
       if (to === f.dir.abs) unit.unchanged = f.dir.totalFiles;
@@ -1186,11 +1195,11 @@ export function layout(c: Collected, options: OrganizeOptions): Plan {
       id: `loose-${cat}`,
       kind: 'file-group',
       category: cat,
-      title: `${CATEGORIES[cat].label} sueltos`,
+      title: L(`${categoryLabel(cat)} sueltos`, `Loose ${categoryLabel(cat).toLowerCase()}`),
       destRel: base,
       ops: [],
       unchanged: 0,
-      detail: `${list.length} archivo${list.length === 1 ? '' : 's'}`,
+      detail: L(`${list.length} archivo${list.length === 1 ? '' : 's'}`, `${list.length} file${list.length === 1 ? '' : 's'}`),
     };
     for (const l of list) {
       const g = groups.get(l.file);
@@ -1205,11 +1214,14 @@ export function layout(c: Collected, options: OrganizeOptions): Plan {
       id: 'duplicados',
       kind: 'duplicate',
       category: 'otros',
-      title: 'Duplicados exactos',
+      title: L('Duplicados exactos', 'Exact duplicates'),
       destRel: 'Duplicados',
       ops: [],
       unchanged: 0,
-      detail: `${c.duplicates.length} copia${c.duplicates.length === 1 ? '' : 's'} idéntica${c.duplicates.length === 1 ? '' : 's'} (puedes borrarlas)`,
+      detail: L(
+        `${c.duplicates.length} copia${c.duplicates.length === 1 ? '' : 's'} idéntica${c.duplicates.length === 1 ? '' : 's'} (puedes borrarlas)`,
+        `${c.duplicates.length} identical cop${c.duplicates.length === 1 ? 'y' : 'ies'} (you can delete them)`,
+      ),
     };
     for (const d of c.duplicates) makeOp(lc, unit, d.file, joinRel('Duplicados', d.file.name), `Copia de ${d.of}`);
     units.push(unit);
@@ -1221,11 +1233,11 @@ export function layout(c: Collected, options: OrganizeOptions): Plan {
       id: 'basura',
       kind: 'junk',
       category: 'otros',
-      title: 'Archivos basura del sistema',
+      title: L('Archivos basura del sistema', 'System junk files'),
       destRel: 'Papelera de reciclaje',
       ops: c.junk.map((j) => ({ id: `o${++lc.ops}`, kind: 'trash' as const, from: j.abs, to: '', size: j.size })),
       unchanged: 0,
-      detail: `${c.junk.length} archivo${c.junk.length === 1 ? '' : 's'} (Thumbs.db, desktop.ini...)`,
+      detail: L(`${c.junk.length} archivo${c.junk.length === 1 ? '' : 's'} (Thumbs.db, desktop.ini...)`, `${c.junk.length} file${c.junk.length === 1 ? '' : 's'} (Thumbs.db, desktop.ini...)`),
     };
     units.push(unit);
   }

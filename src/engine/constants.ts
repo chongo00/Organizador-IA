@@ -1,3 +1,4 @@
+import { L } from '../shared/i18n';
 import type { CategoryId } from './types';
 
 export interface CategoryInfo {
@@ -86,6 +87,32 @@ export const CATEGORIES: Record<CategoryId, CategoryInfo> = {
   },
   otros: { id: 'otros', folder: 'Otros', label: 'Otros', aliases: ['otros', 'others', 'misc', 'varios'] },
 };
+
+// Nombre de cada categoría en inglés. Las carpetas que se crean conservan su nombre en español
+// (folder) en los dos idiomas: cambiar el idioma no debe reordenar una biblioteca ya ordenada.
+const CATEGORY_EN: Record<CategoryId, string> = {
+  peliculas: 'Movies',
+  series: 'Series',
+  anime: 'Anime',
+  documentales: 'Documentaries',
+  shows: 'Shows and specials',
+  videos: 'Videos',
+  musica: 'Music',
+  imagenes: 'Images',
+  documentos: 'Documents',
+  libros: 'Books',
+  comics: 'Comics',
+  subtitulos: 'Subtitles',
+  comprimidos: 'Archives',
+  programas: 'Programs',
+  proyectos: 'Code projects',
+  otros: 'Other',
+};
+
+/** Nombre de la categoría en el idioma de la interfaz */
+export function categoryLabel(c: CategoryId): string {
+  return L(CATEGORIES[c]?.label ?? c, CATEGORY_EN[c] ?? c);
+}
 
 export const CATEGORY_ORDER: CategoryId[] = [
   'peliculas',

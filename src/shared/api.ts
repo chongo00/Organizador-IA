@@ -1,6 +1,7 @@
 // Contrato entre la ventana (React) y el proceso principal (Electron).
 
 import type { ExecutionResult, HistoryEntry, OrganizeOptions, Plan, ProgressEvent } from '../engine/types';
+import type { Lang, ThemePref } from './i18n';
 import type { AiProviderId } from './providers';
 
 export interface Settings {
@@ -15,6 +16,12 @@ export interface Settings {
     baseUrl?: string;
   };
   recent: string[];
+  ui: {
+    /** Tema de la ventana: el de Windows, claro u oscuro */
+    theme: ThemePref;
+    /** Idioma de la interfaz; si falta, el del sistema */
+    language?: Lang;
+  };
 }
 
 export interface PublicSettings extends Settings {

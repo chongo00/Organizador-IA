@@ -1,40 +1,23 @@
-const base = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, viewBox: '0 0 24 24', 'aria-hidden': true };
+import logoUrl from '../../build-resources/icon.svg';
+import type { CategoryId } from '../engine/types';
+import { CAT_TAPE, catLabel, type TapeColor } from './format';
 
-/** Logotipo: lomos ordenados de menor a mayor */
-export function Logo({ size = 34 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-label="Organizador IA">
-      <rect width="64" height="64" rx="15" fill="#f0b03f" />
-      <rect x="14" y="15" width="7" height="34" rx="2.5" fill="#2a1d04" />
-      <rect x="25" y="21" width="7" height="28" rx="2.5" fill="#2a1d04" opacity="0.85" />
-      <rect x="36" y="27" width="7" height="22" rx="2.5" fill="#2a1d04" opacity="0.7" />
-      <rect x="47" y="33" width="5" height="16" rx="2" fill="#2a1d04" opacity="0.55" />
-    </svg>
-  );
+const base = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, viewBox: '0 0 24 24', 'aria-hidden': true };
+
+/** El mismo dibujo que el icono de la app: tres tiras que pasan de torcidas a rectas */
+export function Logo({ size = 30 }: { size?: number }) {
+  return <img src={logoUrl} width={size} height={size} alt="" draggable={false} />;
 }
 
-export const IconFolder = () => (
-  <svg {...base}>
-    <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
-    <path d="M8 13.5h8M8 16.5h5" />
-  </svg>
-);
-
-export const IconHistory = () => (
-  <svg {...base}>
-    <path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1" />
-    <path d="M3.5 4.5v4h4" />
-    <path d="M12 7.5V12l3 2" />
-  </svg>
-);
-
-export const IconSettings = () => (
-  <svg {...base}>
-    <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
-    <circle cx="16" cy="7" r="2.2" />
-    <circle cx="10" cy="17" r="2.2" />
-  </svg>
-);
+/** Cinta de etiquetadora con el nombre de la categoría */
+export function Tape({ category, color, children }: { category?: CategoryId; color?: TapeColor; children?: React.ReactNode }) {
+  const c = color ?? (category ? CAT_TAPE[category] : 'negra');
+  return (
+    <span className="tape" data-c={c}>
+      {children ?? (category ? catLabel(category) : '')}
+    </span>
+  );
+}
 
 export const IconChevron = () => (
   <svg {...base} width="16" height="16">
@@ -46,6 +29,20 @@ export const IconOpen = () => (
   <svg {...base}>
     <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7V11" />
     <path d="M3 8v9.5A2.5 2.5 0 0 0 5.5 20h12.2a2 2 0 0 0 1.9-1.4l1.6-5A1.5 1.5 0 0 0 19.8 11.5H8.3a2 2 0 0 0-1.9 1.4L4 20" />
+  </svg>
+);
+
+// Luna y sol del botón de tema: muestran el modo al que se cambia
+export const IconMoon = () => (
+  <svg {...base} width="18" height="18">
+    <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />
+  </svg>
+);
+
+export const IconSun = () => (
+  <svg {...base} width="18" height="18">
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4" />
   </svg>
 );
 

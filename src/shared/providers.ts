@@ -1,4 +1,6 @@
-// Datos de los proveedores de IA (sin dependencias: se usa en la ventana y en el motor).
+// Datos de los proveedores de IA (sin dependencias externas: se usa en la ventana y en el motor).
+
+import { L } from './i18n';
 
 export type AiProviderId = 'gemini' | 'nvidia' | 'claude' | 'openai';
 
@@ -44,7 +46,10 @@ export const PROVIDERS: Record<AiProviderId, ProviderInfo> = {
     suggested: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
   },
   openai: {
-    label: 'IA local (Ollama, LM Studio)',
+    // Se lee al usarlo para que salga en el idioma actual
+    get label() {
+      return L('IA local (Ollama, LM Studio)', 'Local AI (Ollama, LM Studio)');
+    },
     defaultModel: 'llama3.1',
     baseUrl: 'http://localhost:11434/v1',
     suggested: ['llama3.1', 'qwen2.5', 'mistral'],

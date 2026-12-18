@@ -1,10 +1,15 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, safeStorage, shell } from 'electron';
 import { promises as fsp, statSync } from 'fs';
 import path from 'path';
 import { analyzeFolder, executePlan, listHistory, testConnection, undoJournal } from '../src/engine';
 import { DEFAULT_OPTIONS, type Plan, type ProgressEvent } from '../src/engine/types';
 import { IPC, type PublicSettings, type Settings } from '../src/shared/api';
+import { L, langFromLocale, setLang } from '../src/shared/i18n';
 import { ALLOWED_LINKS, PROVIDER_ORDER, PROVIDERS, type AiProviderId } from '../src/shared/providers';
+
+// Nombre visible de la app. La carpeta de instalación y la de datos conservan el nombre antiguo
+// ("Organizador IA") para no perder ajustes, claves e historial al actualizar.
+const APP_NAME = 'Sortify';
 
 app.setAppUserModelId('com.organizadoria.app');
 // Solo para pruebas automáticas: guarda ajustes e historial en otra carpeta
@@ -28,6 +33,7 @@ const DEFAULT_SETTINGS: Settings = {
   autoOrganize: false,
   ai: { enabled: false, provider: 'gemini', models: {} },
   recent: [],
+  ui: { theme: 'system' },
 };
 
 async function readJson<T>(file: string, fallback: T): Promise<T> {
@@ -53,7 +59,15 @@ async function loadSettings(): Promise<Settings> {
     options: { ...DEFAULT_OPTIONS, ...s.options },
     ai: { ...DEFAULT_SETTINGS.ai, ...s.ai, models: { ...s.ai?.models } },
     recent: Array.isArray(s.recent) ? s.recent : [],
+    ui: { ...DEFAULT_SETTINGS.ui, language: langFromLocale(app.getLocale()), ...s.ui },
   };
+}
+
+/** Aplica el idioma y el tema guardados (el tema también cambia la barra de título de Windows) */
+function applyUi(s: Settings) {
+  setLang(s.ui.language ?? langFromLocale(app.getLocale()));
+  nativeTheme.themeSource = s.ui.theme;
+  if (win && !win.isDestroyed()) win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#161B22' : '#E9ECEF');
 }
 
 type StoredKeys = Partial<Record<AiProviderId, { enc: boolean; value: string }>>;
@@ -86,8 +100,10 @@ async function saveSettings(patch: Partial<Settings>) {
     ...patch,
     options: { ...s.options, ...patch.options },
     ai: { ...s.ai, ...patch.ai, models: { ...s.ai.models, ...patch.ai?.models } },
+    ui: { ...s.ui, ...patch.ui },
   };
   await writeJson(settingsFile(), next);
+  if (patch.ui) applyUi(next);
 }
 
 async function setKey(provider: AiProviderId, key: string) {
@@ -132,14 +148,14 @@ function folderFromArgs(argv: string[]): string | undefined {
   return undefined;
 }
 
-function createWindow() {
+function createWindow(s: Settings) {
   win = new BrowserWindow({
     width: 1240,
     height: 820,
     minWidth: 920,
     minHeight: 620,
-    backgroundColor: '#171B22',
-    title: 'Organizador IA',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#161B22' : '#E9ECEF',
+    title: APP_NAME,
     autoHideMenuBar: true,
     show: false,
     icon: path.join(__dirname, '../../build-resources/icon.png'),
@@ -161,20 +177,25 @@ function createWindow() {
     if (!busy || !win) return;
     const choice = dialog.showMessageBoxSync(win, {
       type: 'warning',
-      buttons: ['Seguir organizando', 'Detener y cerrar'],
+      buttons: [L('Seguir organizando', 'Keep organizing'), L('Detener y cerrar', 'Stop and close')],
       defaultId: 0,
       cancelId: 0,
-      title: 'Organizando',
-      message: 'Todavía se están moviendo archivos.',
-      detail: 'Si cierras ahora se detiene en el archivo actual. Lo que ya se movió queda en el historial y se puede deshacer.',
+      title: L('Organizando', 'Organizing'),
+      message: L('Todavía se están moviendo archivos.', 'Files are still being moved.'),
+      detail: L(
+        'Si cierras ahora se detiene en el archivo actual. Lo que ya se movió queda en el historial y se puede deshacer.',
+        'If you close now it stops at the current file. Whatever was already moved stays in the history and can be undone.',
+      ),
     });
     if (choice === 0) e.preventDefault();
     else if (current) current.cancelled = true;
   });
 
   const dev = process.env.VITE_DEV_SERVER_URL;
-  if (dev) win.loadURL(dev);
-  else win.loadFile(path.join(__dirname, '../../dist/index.html'));
+  // El idioma y el tema van en la dirección para que la primera imagen ya salga como el usuario la dejó
+  const query = { lang: s.ui.language ?? langFromLocale(app.getLocale()), theme: s.ui.theme };
+  if (dev) win.loadURL(`${dev}?${new URLSearchParams(query)}`);
+  else win.loadFile(path.join(__dirname, '../../dist/index.html'), { query });
 
   const initial = folderFromArgs(process.argv);
   if (initial) win.webContents.once('did-finish-load', () => send(IPC.openFolder, initial));
@@ -185,12 +206,12 @@ function createWindow() {
 
 function registerIpc() {
   ipcMain.handle(IPC.pickFolder, async () => {
-    const r = await dialog.showOpenDialog(win!, { title: 'Elige la carpeta que quieres organizar', properties: ['openDirectory'] });
+    const r = await dialog.showOpenDialog(win!, { title: L('Elige la carpeta que quieres organizar', 'Choose the folder you want to organize'), properties: ['openDirectory'] });
     return r.canceled ? null : r.filePaths[0];
   });
 
   ipcMain.handle(IPC.analyze, async (_e, root: string) => {
-    if (busy) throw new Error('Ya hay una tarea en curso');
+    if (busy) throw new Error(L('Ya hay una tarea en curso', 'Another task is already running'));
     busy = true;
     current = { cancelled: false };
     try {
@@ -214,8 +235,8 @@ function registerIpc() {
 
   ipcMain.handle(IPC.execute, async (_e, planId: string, skipUnits: string[]) => {
     const plan = plans.get(planId);
-    if (!plan) throw new Error('El análisis ya no está disponible; vuelve a analizar la carpeta');
-    if (busy) throw new Error('Ya hay una tarea en curso');
+    if (!plan) throw new Error(L('El análisis ya no está disponible; vuelve a analizar la carpeta', 'That analysis is no longer available; analyze the folder again'));
+    if (busy) throw new Error(L('Ya hay una tarea en curso', 'Another task is already running'));
     busy = true;
     current = { cancelled: false };
     const skip = new Set(skipUnits);
@@ -239,8 +260,8 @@ function registerIpc() {
   ipcMain.handle(IPC.history, () => listHistory(journalDir()));
 
   ipcMain.handle(IPC.undo, async (_e, id: string) => {
-    if (busy) throw new Error('Ya hay una tarea en curso');
-    if (!/^[\w.-]+$/.test(id)) throw new Error('Registro no válido');
+    if (busy) throw new Error(L('Ya hay una tarea en curso', 'Another task is already running'));
+    if (!/^[\w.-]+$/.test(id)) throw new Error(L('Registro no válido', 'Invalid history entry'));
     busy = true;
     try {
       return await undoJournal(journalDir(), id, progress);
@@ -256,7 +277,7 @@ function registerIpc() {
     return publicSettings();
   });
   ipcMain.handle(IPC.setKey, async (_e, provider: AiProviderId, key: string) => {
-    if (!(provider in PROVIDERS)) throw new Error('Proveedor desconocido');
+    if (!(provider in PROVIDERS)) throw new Error(L('Proveedor desconocido', 'Unknown provider'));
     await setKey(provider, key);
     await saveSettings({ ai: { ...(await loadSettings()).ai, enabled: true, provider } });
     return publicSettings();
@@ -267,7 +288,7 @@ function registerIpc() {
   });
   ipcMain.handle(IPC.testAi, async (_e, provider: AiProviderId, model?: string, baseUrl?: string) => {
     const apiKey = await loadKey(provider);
-    if (!apiKey && provider !== 'openai') return { ok: false, message: 'Primero pega y guarda una clave', models: [] };
+    if (!apiKey && provider !== 'openai') return { ok: false, message: L('Primero pega y guarda una clave', 'Paste and save a key first'), models: [] };
     const r = await testConnection({ provider, apiKey, model: model || undefined, baseUrl: baseUrl || undefined });
     // Se recuerda el modelo que funcionó para no volver a pedir uno retirado al organizar
     if (r.ok && r.model) await saveSettings({ ai: { ...(await loadSettings()).ai, models: { [provider]: r.model } } });
@@ -304,10 +325,12 @@ if (!app.requestSingleInstanceLock()) {
     const folder = folderFromArgs(argv);
     if (folder) send(IPC.openFolder, folder);
   });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
+    const settings = await loadSettings();
+    applyUi(settings);
     useSystemNetwork();
     registerIpc();
-    createWindow();
+    createWindow(settings);
   });
   app.on('window-all-closed', () => app.quit());
 }

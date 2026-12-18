@@ -327,7 +327,7 @@ export function parseName(input: string): ParsedName {
     }
   }
 
-  // "Colony AKA Gunche" -> "Colony"
+  // "Ciudad AKA Norte" -> "Ciudad"
   title = title.replace(/\s+(?:aka|a k a)\s+.*$/i, '');
   title = cleanTitle(title);
   title = stripTrailingSoft(title);

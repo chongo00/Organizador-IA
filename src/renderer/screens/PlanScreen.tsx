@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { CATEGORY_ORDER } from '../../engine/constants';
 import type { CategoryId, Plan, PlanUnit } from '../../engine/types';
-import { CAT_COLOR, catLabel, describeContents, formatBytes, opBytes, plural, profileNote, relPath, splitDir } from '../format';
-import { IconChevron } from '../icons';
+import { L } from '../../shared/i18n';
+import { CAT_TAPE, catLabel, describeContents, fileCount, formatBytes, opBytes, pluralL, profileNote, relPath, splitDir } from '../format';
+import { IconChevron, Tape } from '../icons';
 
 interface Props {
   plan: Plan;
@@ -17,14 +18,15 @@ interface Props {
 
 const OPS_SHOWN = 250;
 
-function UnitRow({ unit, root, on, onToggle }: { unit: PlanUnit; root: string; on: boolean; onToggle: () => void }) {
+function UnitRow({ unit, root, on, showTape, onToggle }: { unit: PlanUnit; root: string; on: boolean; showTape: boolean; onToggle: () => void }) {
   const [open, setOpen] = useState(false);
   const files = unit.ops.length;
-  const color = unit.kind === 'junk' || unit.kind === 'duplicate' ? '#8a929c' : CAT_COLOR[unit.category];
-  const dest = unit.kind === 'junk' ? 'Papelera de reciclaje' : unit.destRel || 'Esta misma carpeta';
+  const tape =
+    unit.kind === 'junk' ? <Tape color="blanca">{L('Papelera', 'Recycle Bin')}</Tape> : unit.kind === 'duplicate' ? <Tape color="blanca">{L('Duplicado', 'Duplicate')}</Tape> : <Tape category={unit.category} />;
+  const dest = unit.kind === 'junk' ? L('Papelera de reciclaje', 'Recycle Bin') : unit.destRel || L('Esta misma carpeta', 'This same folder');
 
   return (
-    <li className={`unit ${open ? 'open' : ''} ${on ? '' : 'off'}`} style={{ '--spine': color } as React.CSSProperties}>
+    <li className={`unit ${open ? 'open' : ''} ${on ? '' : 'off'}`}>
       <div
         className="unit-row"
         onClick={() => setOpen(!open)}
@@ -32,6 +34,8 @@ function UnitRow({ unit, root, on, onToggle }: { unit: PlanUnit; root: string; o
         tabIndex={0}
         aria-expanded={open}
         onKeyDown={(e) => {
+          // La casilla de dentro maneja su propia tecla Espacio
+          if (e.target !== e.currentTarget) return;
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             setOpen(!open);
@@ -42,7 +46,7 @@ function UnitRow({ unit, root, on, onToggle }: { unit: PlanUnit; root: string; o
           type="checkbox"
           className="check"
           checked={on}
-          aria-label={`Incluir ${unit.title}`}
+          aria-label={L(`Incluir ${unit.title}`, `Include ${unit.title}`)}
           onClick={(e) => e.stopPropagation()}
           onChange={onToggle}
         />
@@ -52,16 +56,17 @@ function UnitRow({ unit, root, on, onToggle }: { unit: PlanUnit; root: string; o
             {unit.year ? <span className="year">{unit.year}</span> : null}
           </div>
           <div className="unit-sub">
+            {showTape && tape}
             {unit.detail && <span>{unit.detail}</span>}
             <span className="dest">{dest}</span>
           </div>
         </div>
         <div className="unit-count">
-          {plural(files, 'archivo', 'archivos')}
+          {fileCount(files)}
           {unit.unchanged > 0 && (
             <>
               <br />
-              {unit.unchanged} ya en su sitio
+              {L(`${unit.unchanged} ya en su sitio`, `${unit.unchanged} already in place`)}
             </>
           )}
         </div>
@@ -77,7 +82,7 @@ function UnitRow({ unit, root, on, onToggle }: { unit: PlanUnit; root: string; o
               <li key={o.id}>
                 <span className="op-from">{relPath(root, o.from)}</span>
                 {o.kind === 'trash' ? (
-                  <span className="op-to trash">a la papelera de reciclaje</span>
+                  <span className="op-to trash">{L('a la papelera de reciclaje', 'to the Recycle Bin')}</span>
                 ) : (
                   <span className="op-to">
                     <span className="dir">{to.dir}</span>
@@ -87,7 +92,7 @@ function UnitRow({ unit, root, on, onToggle }: { unit: PlanUnit; root: string; o
               </li>
             );
           })}
-          {unit.ops.length > OPS_SHOWN && <li className="more">y {unit.ops.length - OPS_SHOWN} archivos más con el mismo formato</li>}
+          {unit.ops.length > OPS_SHOWN && <li className="more">{L(`y ${unit.ops.length - OPS_SHOWN} archivos más con el mismo formato`, `and ${unit.ops.length - OPS_SHOWN} more files in the same format`)}</li>}
         </ul>
       )}
     </li>
@@ -137,41 +142,47 @@ export function PlanScreen({ plan, skip, onSkipChange, onRun, onPick, onReanalyz
           </div>
           <div className="inline">
             <button className="btn ghost" onClick={onReanalyze}>
-              Volver a analizar
+              {L('Volver a analizar', 'Analyze again')}
             </button>
             <button className="btn" onClick={onPick}>
-              Cambiar carpeta
+              {L('Cambiar carpeta', 'Change folder')}
             </button>
           </div>
         </div>
 
         {nothing ? (
-          <p className="plan-summary">Esta carpeta ya está ordenada: no hay nada que mover.</p>
+          <p className="plan-summary">{L('Esta carpeta ya está ordenada: no hay nada que mover.', 'This folder is already tidy: there is nothing to move.')}</p>
         ) : (
           <p className="plan-summary">
-            {contents ? <>Encontré {contents}. </> : null}
-            Se moverán <b>{plural(plan.stats.ops, 'archivo', 'archivos')}</b> ({formatBytes(plan.stats.bytes)})
-            {plan.stats.unchanged > 0 ? <>; {plural(plan.stats.unchanged, 'ya está', 'ya están')} en su sitio</> : null}.
+            {contents ? <>{L('Encontré', 'Found')} {contents}. </> : null}
+            {L('Se moverán', 'Moving')} <b>{fileCount(plan.stats.ops)}</b> ({formatBytes(plan.stats.bytes)})
+            {plan.stats.unchanged > 0 ? <>; {pluralL(plan.stats.unchanged, ['ya está', 'ya están'], ['is', 'are'])} {L('en su sitio', 'already in place')}</> : null}.
           </p>
         )}
         <div className="plan-notes">
           <span>{profileNote(plan)}</span>
           {plan.ai && !plan.ai.error && (
             <span className="note-ai ok">
-              {plan.ai.provider} revisó los títulos{plan.ai.improved ? ` y mejoró ${plural(plan.ai.improved, 'nombre', 'nombres')}` : ' y no hizo falta cambiar ninguno'}.
+              {plan.ai.improved
+                ? L(`${plan.ai.provider} revisó los títulos y mejoró `, `${plan.ai.provider} checked the titles and improved `) +
+                  pluralL(plan.ai.improved, ['nombre', 'nombres'], ['name', 'names'])
+                : L(`${plan.ai.provider} revisó los títulos y no hizo falta cambiar ninguno`, `${plan.ai.provider} checked the titles and none needed changes`)}
+              .
             </span>
           )}
           {plan.ai?.error && (
             <span className="note-ai err">
-              {plan.ai.improved ? `${plan.ai.provider} mejoró ${plural(plan.ai.improved, 'nombre', 'nombres')}, pero parte de la consulta falló: ` : 'No se usó la IA: '}
-              {plan.ai.error}. El resto se ordenó sin IA.
+              {plan.ai.improved
+                ? L(`${plan.ai.provider} mejoró ${plan.ai.improved} nombres, pero parte de la consulta falló: `, `${plan.ai.provider} improved ${plan.ai.improved} names, but part of the request failed: `)
+                : L('No se usó la IA: ', 'AI was not used: ')}
+              {plan.ai.error}. {L('El resto se ordenó sin IA.', 'The rest was sorted without AI.')}
             </span>
           )}
-          {!plan.ai && aiEnabled && <span>La IA está activada, pero no hubo títulos que revisar.</span>}
+          {!plan.ai && aiEnabled && <span>{L('La IA está activada, pero no hubo títulos que revisar.', 'AI is on, but there were no titles to check.')}</span>}
         </div>
         {plan.warnings.length > 0 && (
           <details className="warnings">
-            <summary>{plural(plan.warnings.length, 'aviso', 'avisos')} del análisis</summary>
+            <summary>{pluralL(plan.warnings.length, ['aviso del análisis', 'avisos del análisis'], ['analysis warning', 'analysis warnings'])}</summary>
             <ul>
               {plan.warnings.map((w, i) => (
                 <li key={i}>{w}</li>
@@ -183,14 +194,14 @@ export function PlanScreen({ plan, skip, onSkipChange, onRun, onPick, onReanalyz
         {!nothing && (
           <div className="tabs" role="tablist">
             <button role="tab" aria-selected={tab === 'all'} onClick={() => setTab('all')}>
-              Todo<span className="count">{actionable.length}</span>
+              {L('Todo', 'All')}<span className="count">{actionable.length}</span>
             </button>
             {tabs.map((t) => (
               <button
                 key={t.id}
                 role="tab"
                 aria-selected={tab === t.id}
-                style={{ '--tab': CAT_COLOR[t.id] } as React.CSSProperties}
+                data-c={CAT_TAPE[t.id]}
                 onClick={() => setTab(t.id)}
               >
                 {catLabel(t.id)}
@@ -202,9 +213,9 @@ export function PlanScreen({ plan, skip, onSkipChange, onRun, onPick, onReanalyz
       </header>
 
       <div className="shelf">
-        <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+        <ul>
           {visible.map((u) => (
-            <UnitRow key={u.id} unit={u} root={plan.root} on={!skip.has(u.id)} onToggle={() => toggle(u.id)} />
+            <UnitRow key={u.id} unit={u} root={plan.root} on={!skip.has(u.id)} showTape={tab === 'all'} onToggle={() => toggle(u.id)} />
           ))}
         </ul>
       </div>
@@ -215,10 +226,12 @@ export function PlanScreen({ plan, skip, onSkipChange, onRun, onPick, onReanalyz
             ''
           ) : (
             <>
-              {selected.length === actionable.length ? 'Todo incluido' : `${selected.length} de ${actionable.length} grupos incluidos`}
+              {selected.length === actionable.length
+                ? L('Todo incluido', 'Everything included')
+                : L(`${selected.length} de ${actionable.length} grupos incluidos`, `${selected.length} of ${actionable.length} groups included`)}
               {', '}
               <button className="link" onClick={toggleVisible}>
-                {allOn ? 'quitar los visibles' : 'incluir los visibles'}
+                {allOn ? L('quitar los visibles', 'exclude the visible ones') : L('incluir los visibles', 'include the visible ones')}
               </button>
             </>
           )}
@@ -226,12 +239,12 @@ export function PlanScreen({ plan, skip, onSkipChange, onRun, onPick, onReanalyz
         <div className="actions">
           {nothing ? (
             <button className="btn primary big" onClick={onClose}>
-              Elegir otra carpeta
+              {L('Elegir otra carpeta', 'Choose another folder')}
             </button>
           ) : (
             <button className="btn primary big" disabled={selOps.length === 0} onClick={onRun}>
-              Organizar {plural(selOps.length, 'archivo', 'archivos')}
-              <span style={{ opacity: 0.65, fontWeight: 500 }}>{formatBytes(opBytes(selOps))}</span>
+              {L('Organizar', 'Organize')} {fileCount(selOps.length)}
+              <span className="size">{formatBytes(opBytes(selOps))}</span>
             </button>
           )}
         </div>

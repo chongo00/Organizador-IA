@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react';
+import type { CategoryId } from '../../engine/types';
+import { L } from '../../shared/i18n';
 import { folderName } from '../format';
+import { Tape } from '../icons';
 
-// Ejemplos reales del tipo de nombres que arregla
-const EXAMPLES = [
-  { raw: 'Interstellar.2014.1080p.BluRay.x264-[@cinema_hd].mkv', clean: 'Interstellar (2014).mkv', where: 'en Películas/Interstellar (2014)' },
-  { raw: 'HUNTER -X- HUNTER/Hunter x Hunter 03.mp4', clean: 'Hunter x Hunter - S01E03.mp4', where: 'en Anime/Hunter x Hunter' },
-  { raw: 'temp 2/02x01- Llegó de la Nocheósfera - Hora de Aventura Online_2.mp4', clean: 'Adventure Time - S02E01 - Llegó de la Nocheósfera.mp4', where: 'en Series/Adventure Time/Temporada 2' },
-  { raw: 'Ted 2 (2015) [WEB-DL 1080p] Latino.mp4', clean: 'Ted 2 (2015).mp4', where: 'en Películas/Ted (Colección)/Ted 2 (2015)' },
+// Ejemplos fijos e inventados, iguales en todos los equipos: la portada no lee ninguna carpeta del usuario.
+// El resultado de cada uno es el que da el motor de verdad con ese nombre de archivo.
+const EXAMPLES: Array<{ raw: string; clean: string; where: string; cat: CategoryId }> = [
+  { raw: 'Nosferatu.1922.1080p.BluRay.x264-GRUPO.mkv', clean: 'Nosferatu (1922).mkv', where: 'Películas\\Nosferatu (1922)', cat: 'peliculas' },
+  { raw: 'los viajeros\\temporada 2\\2x05 - El puerto.mp4', clean: 'Los Viajeros - S02E05 - El puerto.mp4', where: 'Series\\Los Viajeros\\Temporada 2', cat: 'series' },
+  { raw: 'Descargas\\Factura luz julio 2026.pdf', clean: 'Factura luz julio 2026.pdf', where: 'Documentos', cat: 'documentos' },
+  { raw: 'Descargas\\IMG_20260812_193012.jpg', clean: 'IMG_20260812_193012.jpg', where: 'Imágenes', cat: 'imagenes' },
 ];
 
 interface Props {
@@ -17,55 +20,54 @@ interface Props {
 }
 
 export function DropScreen({ error, recent, onPick, onOpen }: Props) {
-  const [i, setI] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setI((n) => (n + 1) % EXAMPLES.length), 4200);
-    return () => clearInterval(t);
-  }, []);
-  const ex = EXAMPLES[i];
-
   return (
-    <div className="drop">
-      <div className="drop-stage">
+    <div className="home scroll">
+      <section className="home-intro">
         {error && (
           <div className="banner" role="alert">
-            <b>No se pudo analizar la carpeta</b>
+            <b>{L('No se pudo analizar la carpeta', 'The folder could not be analyzed')}</b>
             <span>{error}</span>
           </div>
         )}
-        <h1>Dame una carpeta y la dejo ordenada.</h1>
-        <p>
-          Cada película en su carpeta con su nombre y año, cada serie con sus temporadas y episodios numerados, y todo lo demás
-          agrupado por tipo. Funciona sin internet.
-        </p>
-        <div className="drop-actions">
+        <h1>{L('Dame una carpeta y la dejo ordenada.', 'Give me a folder and I will tidy it up.')}</h1>
+        <div className="home-actions">
           <button className="btn primary big" onClick={onPick} autoFocus>
-            Elegir carpeta
+            {L('Elegir carpeta', 'Choose folder')}
           </button>
-          <span>o arrástrala a esta ventana</span>
+          <span>{L('o arrástrala a esta ventana', 'or drag it onto this window')}</span>
         </div>
+      </section>
 
-        <div className="demo swap" key={i} aria-hidden="true">
-          <div className="demo-raw">{ex.raw}</div>
-          <div className="demo-clean">
-            {ex.clean}
-            <span className="where">{ex.where}</span>
-          </div>
-        </div>
-      </div>
+      <section className="samples" aria-labelledby="samples-title">
+        <h2 id="samples-title">{L('Así queda cada archivo', 'Where each file ends up')}</h2>
+        <ol>
+          {EXAMPLES.map((ex, i) => (
+            <li key={ex.raw} style={{ '--i': i } as React.CSSProperties}>
+              <span className="raw">{ex.raw}</span>
+              <span className="clean">
+                <Tape category={ex.cat} />
+                <b>{ex.clean}</b>
+              </span>
+              <span className="where">
+                {L('en', 'in')} {ex.where}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </section>
 
       {recent.length > 0 && (
-        <div className="recent">
-          <h2>Carpetas recientes</h2>
+        <section className="recent" aria-labelledby="recent-title">
+          <h2 id="recent-title">{L('Carpetas recientes', 'Recent folders')}</h2>
           <div className="recent-list">
             {recent.map((r) => (
-              <button key={r} onClick={() => onOpen(r)} title={r}>
+              <button key={r} onClick={() => onOpen(r)} title={L(`Analizar ${r}`, `Analyze ${r}`)}>
                 <b>{folderName(r)}</b>
                 <span>{r}</span>
               </button>
             ))}
           </div>
-        </div>
+        </section>
       )}
     </div>
   );
