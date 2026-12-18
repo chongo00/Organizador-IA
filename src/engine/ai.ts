@@ -57,10 +57,14 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
+/** key: clave mala; model: el modelo no existe; limit: límite de uso; net: sin conexión; other: el resto */
+export type AiErrorKind = 'key' | 'model' | 'limit' | 'net' | 'other';
+
 export class AiError extends Error {
   constructor(
     message: string,
     public fatal = false,
+    public kind: AiErrorKind = 'other',
   ) {
     super(message);
   }
@@ -72,6 +76,30 @@ function withTimeout(ms: number, signal?: AbortSignal): AbortSignal {
   signal?.addEventListener('abort', () => ctl.abort());
   ctl.signal.addEventListener('abort', () => clearTimeout(t));
   return ctl.signal;
+}
+
+function isTimeout(e: unknown) {
+  const name = (e as Error)?.name;
+  return name === 'AbortError' || name === 'TimeoutError';
+}
+
+/** fetch solo dice "fetch failed": la causa real viene en e.cause */
+export function describeNetError(e: unknown): string {
+  if (isTimeout(e)) return 'tardó demasiado en responder';
+  const err = e as Error & { code?: string; cause?: { code?: string; message?: string } };
+  const code = err?.cause?.code ?? err?.code ?? '';
+  if (/ENOTFOUND|EAI_AGAIN/.test(code)) return 'no se encuentra el servidor, revisa tu conexión a internet';
+  if (/ECONNREFUSED/.test(code)) return 'el servidor rechazó la conexión';
+  if (/ECONNRESET|ETIMEDOUT|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT/.test(code)) return 'la conexión se cortó, prueba otra vez';
+  if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/.test(code)) {
+    return 'un antivirus o un proxy está interceptando la conexión segura';
+  }
+  const detail = err?.cause?.message ?? err?.message ?? String(e);
+  return code && !detail.includes(code) ? `${detail} (${code})` : detail;
+}
+
+function serverName(cfg: AiConfig) {
+  return cfg.provider === 'nvidia' ? 'NVIDIA' : 'El servidor de IA';
 }
 
 // ---------------------------------------------------------------------------
@@ -109,14 +137,47 @@ async function completeClaude(cfg: AiConfig, user: string): Promise<string> {
       .map((b) => b.text)
       .join('');
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) throw new AiError('La clave de Claude no es válida', true);
-    if (e instanceof Anthropic.PermissionDeniedError) throw new AiError('La clave de Claude no tiene permiso para usar este modelo', true);
-    if (e instanceof Anthropic.NotFoundError) throw new AiError(`El modelo "${model}" no existe en tu cuenta de Claude`, true);
-    if (e instanceof Anthropic.RateLimitError) throw new AiError('Claude: se superó el límite de uso, prueba en un rato');
-    if (e instanceof Anthropic.BadRequestError && /credit/i.test(e.message)) throw new AiError('Tu cuenta de Claude no tiene saldo', true);
-    if (e instanceof Anthropic.APIError) throw new AiError(`Claude: error ${e.status ?? ''} ${e.message}`.trim());
-    throw e;
+    throw claudeError(e, model);
   }
+}
+
+function claudeError(e: unknown, model: string): unknown {
+  if (e instanceof Anthropic.AuthenticationError) return new AiError('La clave de Claude no es válida', true, 'key');
+  if (e instanceof Anthropic.PermissionDeniedError) return new AiError('La clave de Claude no tiene permiso para usar este modelo', true, 'key');
+  if (e instanceof Anthropic.NotFoundError) return new AiError(`El modelo "${model}" no existe en tu cuenta de Claude`, true, 'model');
+  if (e instanceof Anthropic.RateLimitError) return new AiError('Claude: se superó el límite de uso, prueba en un rato', false, 'limit');
+  if (e instanceof Anthropic.BadRequestError && /credit/i.test(e.message)) return new AiError('Tu cuenta de Claude no tiene saldo', true, 'key');
+  if (e instanceof Anthropic.APIConnectionError) return new AiError(`Claude no responde: ${describeNetError(e.cause ?? e)}`, false, 'net');
+  if (e instanceof Anthropic.APIError) return new AiError(`Claude: error ${e.status ?? ''} ${e.message}`.trim());
+  return e;
+}
+
+/** Traduce los errores de Google según el motivo que indican (reason), no solo por el código */
+export function geminiError(e: unknown): AiError {
+  const msg = String((e as Error)?.message ?? e);
+  if (/SERVICE_DISABLED|has not been used in project|is disabled/i.test(msg)) {
+    return new AiError('La API de Gemini no está activada en el proyecto de esta clave. Crea la clave desde Google AI Studio o activa la API en Google Cloud.', true, 'key');
+  }
+  if (/API_KEY_SERVICE_BLOCKED|are blocked/i.test(msg)) {
+    return new AiError('Esta clave de Google está restringida y no puede usar la API de Gemini. Quita la restricción en Google AI Studio o crea otra.', true, 'key');
+  }
+  if (/location is not supported/i.test(msg)) return new AiError('Google no ofrece la API de Gemini en tu país.', true, 'key');
+  if (/API key not valid|API_KEY_INVALID|ACCESS_TOKEN_TYPE_UNSUPPORTED|API key expired|UNAUTHENTICATED/i.test(msg)) {
+    return new AiError(
+      'Google no reconoce esta clave. Si la acabas de crear, espera unos minutos y vuelve a probar. Si sigue igual, cópiala de nuevo en Google AI Studio con el botón de copiar.',
+      true,
+      'key',
+    );
+  }
+  if (/PERMISSION_DENIED|403/.test(msg)) return new AiError(`Google no da permiso a esta clave: ${googleDetail(msg)}`, true, 'key');
+  if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) return new AiError('Google: se superó el límite gratuito, prueba en un rato', false, 'limit');
+  if (/fetch failed/i.test(msg)) return new AiError(`Google no responde: ${describeNetError(e)}`, false, 'net');
+  return new AiError(`Google: ${googleDetail(msg)}`);
+}
+
+/** El "message" que viene dentro del JSON de error de Google, o el texto tal cual */
+function googleDetail(msg: string) {
+  return (msg.match(/"message"\s*:\s*"([^"]+)"/)?.[1] ?? msg).slice(0, 200);
 }
 
 async function completeGemini(cfg: AiConfig, user: string, signal?: AbortSignal): Promise<string> {
@@ -138,23 +199,21 @@ async function completeGemini(cfg: AiConfig, user: string, signal?: AbortSignal)
   try {
     return await run(model);
   } catch (e) {
-    const msg = String((e as Error)?.message ?? e);
-    if (/API key not valid|API_KEY_INVALID|PERMISSION_DENIED|401|403/i.test(msg)) throw new AiError('La clave de Google no es válida', true);
-    if (/not found|404|not supported/i.test(msg)) {
+    const err = geminiError(e);
+    if (err.kind === 'other' && /not found|404|not supported/i.test(String((e as Error)?.message ?? e))) {
       // El modelo ya no existe: se elige otro disponible automáticamente
       const models = await listModels(cfg);
       const alt = models.find((m) => /flash/.test(m) && !/image|tts|audio|live|thinking/.test(m)) ?? models[0];
       if (alt && alt !== model) return run(alt);
     }
-    if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) throw new AiError('Google: se superó el límite gratuito, prueba en un rato');
-    throw new AiError(`Google: ${msg.slice(0, 200)}`);
+    throw err;
   }
 }
 
 async function completeOpenAiCompatible(cfg: AiConfig, user: string, signal?: AbortSignal): Promise<string> {
   const base = (cfg.baseUrl || PROVIDERS[cfg.provider].baseUrl || '').replace(/\/+$/, '');
   const model = cfg.model || PROVIDERS[cfg.provider].defaultModel;
-  const name = cfg.provider === 'nvidia' ? 'NVIDIA' : 'El servidor de IA';
+  const name = serverName(cfg);
   let res: Response;
   try {
     res = await fetch(`${base}/chat/completions`, {
@@ -172,13 +231,20 @@ async function completeOpenAiCompatible(cfg: AiConfig, user: string, signal?: Ab
       signal: withTimeout(180_000, signal),
     });
   } catch (e) {
-    throw new AiError(`${name} no responde (${(e as Error).message})`, cfg.provider === 'openai');
+    if (signal?.aborted) throw e;
+    // Un modelo lento no significa que no haya conexión: se puede probar con otro
+    const kind = isTimeout(e) ? 'other' : 'net';
+    throw new AiError(`${name} no responde: ${describeNetError(e)}`, cfg.provider === 'openai' && kind === 'net', kind);
   }
-  if (res.status === 401 || res.status === 403) throw new AiError(`La clave de ${name} no es válida`, true);
-  if (res.status === 404) throw new AiError(`El modelo "${model}" no existe en ${name}`, true);
-  if (res.status === 429) throw new AiError(`${name}: se superó el límite de uso, prueba en un rato`);
-  if (!res.ok) throw new AiError(`${name}: error ${res.status} ${(await res.text()).slice(0, 200)}`);
-  const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+  if (res.status === 401 || res.status === 403) throw new AiError(`La clave de ${name} no es válida`, true, 'key');
+  if (res.status === 429) throw new AiError(`${name}: se superó el límite de uso, prueba en un rato`, false, 'limit');
+  if (!res.ok) {
+    const body = (await res.text()).slice(0, 300);
+    const gone = res.status === 404 || res.status === 410 || (/model|function/i.test(body) && /not found|does not exist|unknown|not available|deprecated|retired/i.test(body));
+    if (gone) throw new AiError(`El modelo "${model}" no está disponible en ${name}`, true, 'model');
+    throw new AiError(`${name}: error ${res.status} ${body}`.trim());
+  }
+  const data = (await res.json()) as { choices?: Array<{ message?: { content?: string | null } }> };
   return data.choices?.[0]?.message?.content ?? '';
 }
 
@@ -196,46 +262,120 @@ function complete(cfg: AiConfig, user: string, signal?: AbortSignal): Promise<st
 export async function listModels(cfg: AiConfig): Promise<string[]> {
   if (cfg.provider === 'claude') {
     const out: string[] = [];
-    for await (const m of claudeClient(cfg).models.list()) out.push(m.id);
+    try {
+      for await (const m of claudeClient(cfg).models.list()) out.push(m.id);
+    } catch (e) {
+      throw claudeError(e, cfg.model || PROVIDERS.claude.defaultModel);
+    }
     return out;
   }
   if (cfg.provider === 'gemini') {
     const ai = new GoogleGenAI({ apiKey: cfg.apiKey.trim() });
     const out: string[] = [];
-    const pager = await ai.models.list();
-    for await (const m of pager) {
-      if (m.supportedActions && !m.supportedActions.includes('generateContent')) continue;
-      if (m.name) out.push(m.name.replace(/^models\//, ''));
+    try {
+      const pager = await ai.models.list();
+      for await (const m of pager) {
+        if (m.supportedActions && !m.supportedActions.includes('generateContent')) continue;
+        if (m.name) out.push(m.name.replace(/^models\//, ''));
+      }
+    } catch (e) {
+      throw geminiError(e);
     }
     return out.filter((m) => /^gemini/.test(m));
   }
   const base = (cfg.baseUrl || PROVIDERS[cfg.provider].baseUrl || '').replace(/\/+$/, '');
-  const res = await fetch(`${base}/models`, {
-    headers: cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey.trim()}` } : {},
-    signal: withTimeout(20_000),
-  });
-  if (res.status === 401 || res.status === 403) throw new AiError('La clave no es válida', true);
-  if (!res.ok) throw new AiError(`Error ${res.status}`);
+  let res: Response;
+  try {
+    res = await fetch(`${base}/models`, {
+      headers: cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey.trim()}` } : {},
+      signal: withTimeout(20_000),
+    });
+  } catch (e) {
+    throw new AiError(`${serverName(cfg)} no responde: ${describeNetError(e)}`, false, 'net');
+  }
+  if (res.status === 401 || res.status === 403) throw new AiError(`La clave de ${serverName(cfg)} no es válida`, true, 'key');
+  if (!res.ok) throw new AiError(`${serverName(cfg)}: error ${res.status} al pedir la lista de modelos`);
   const data = (await res.json()) as { data?: Array<{ id: string }> };
   return (data.data ?? []).map((m) => m.id);
 }
 
-/** Comprueba la clave con una petición real y devuelve los modelos disponibles */
-export async function testConnection(cfg: AiConfig): Promise<{ ok: boolean; message: string; models: string[] }> {
+// Modelos de NVIDIA que no sirven para conversar (embeddings, filtros, visión, código...)
+const NOT_CHAT = /embed|retriev|rerank|guard|safety|reward|clip|detector|pii|gliner|translate|calibration|decider|decision|starcoder|coder|laguna|riva|cosmos|parakeet|whisper|tts|asr|ocr|video|image|vlm/i;
+
+/**
+ * Modelos a probar, en orden: el elegido si sigue existiendo, luego los recomendados que existan
+ * y luego cualquier otro de conversación. El catálogo de NVIDIA cambia a menudo.
+ */
+export function modelCandidates(provider: AiProviderId, wanted: string | undefined, available: string[]): string[] {
+  const fallback = wanted || PROVIDERS[provider].defaultModel;
+  if (provider !== 'nvidia' || !available.length) return [fallback];
+  const have = new Set(available);
+  const out: string[] = [];
+  if (wanted && have.has(wanted)) out.push(wanted);
+  for (const m of PROVIDERS[provider].suggested) if (have.has(m)) out.push(m);
+  for (const m of available) if (!NOT_CHAT.test(m)) out.push(m);
+  return out.length ? [...new Set(out)] : [fallback];
+}
+
+/** El modelo con el que se va a trabajar: el elegido o, si ya no existe, otro disponible */
+export async function resolveModel(cfg: AiConfig): Promise<string> {
+  const wanted = cfg.model || PROVIDERS[cfg.provider].defaultModel;
+  if (cfg.provider !== 'nvidia') return wanted;
   try {
-    const models = await listModels(cfg);
-    const sample = await complete(cfg, JSON.stringify([{ id: 't1', kind: 'movie', guess: 'Interestelar', files: ['Interestelar.2014.1080p.mkv'] }]));
-    const parsed = parseHints(sample);
-    if (!parsed.length) return { ok: false, message: 'La IA respondió, pero no en el formato esperado. Prueba con otro modelo.', models };
-    return { ok: true, message: `Conectado. Prueba: "${parsed[0].title}"${parsed[0].year ? ` (${parsed[0].year})` : ''}`, models };
-  } catch (e) {
-    return { ok: false, message: e instanceof AiError ? e.message : `No se pudo conectar: ${(e as Error).message}`, models: [] };
+    return modelCandidates(cfg.provider, cfg.model, await listModels(cfg))[0];
+  } catch {
+    return wanted;
   }
 }
 
-/** Interpreta la respuesta aunque venga con texto extra o bloques ```json */
+const SAMPLE = JSON.stringify([{ id: 't1', kind: 'movie', guess: 'Interestelar', files: ['Interestelar.2014.1080p.mkv'] }]);
+
+/**
+ * Comprueba la clave con una petición real y devuelve los modelos disponibles.
+ * Si el modelo elegido ya no existe, prueba otros y devuelve en `model` el que funcionó.
+ */
+export async function testConnection(cfg: AiConfig): Promise<{ ok: boolean; message: string; models: string[]; model?: string }> {
+  const wanted = cfg.model || PROVIDERS[cfg.provider].defaultModel;
+  let models: string[];
+  try {
+    models = await listModels(cfg);
+  } catch (e) {
+    return { ok: false, message: e instanceof AiError ? e.message : `No se pudo conectar: ${describeNetError(e)}`, models: [] };
+  }
+  const tries = modelCandidates(cfg.provider, cfg.model, models).slice(0, 3);
+  const problems: string[] = [];
+  for (const model of tries) {
+    try {
+      const parsed = parseHints(await complete({ ...cfg, model }, SAMPLE, withTimeout(60_000)));
+      if (!parsed.length) {
+        problems.push(`"${model}" no respondió en el formato esperado`);
+        continue;
+      }
+      const year = parsed[0].year ? ` (${parsed[0].year})` : '';
+      const switched = model !== wanted ? `${models.includes(wanted) ? '' : `El modelo "${wanted}" ya no existe. `}Ahora uso ${model}. ` : '';
+      return { ok: true, message: `${switched}Conectado. Prueba: "${parsed[0].title}"${year}`, models, ...(model !== wanted ? { model } : {}) };
+    } catch (e) {
+      if (isTimeout(e)) {
+        problems.push(`"${model}" tardó demasiado en responder`);
+        continue;
+      }
+      const err = e instanceof AiError ? e : new AiError(`No se pudo conectar: ${describeNetError(e)}`, false, 'net');
+      // Con la clave mala, sin conexión o sin cupo, cambiar de modelo no arregla nada
+      if (err.kind === 'key' || err.kind === 'net' || err.kind === 'limit') return { ok: false, message: err.message, models };
+      problems.push(err.message);
+    }
+  }
+  const message = problems.length > 1 ? `Ningún modelo funcionó. ${problems.join('. ')}` : (problems[0] ?? 'No hay modelos disponibles');
+  return { ok: false, message, models };
+}
+
+/** Interpreta la respuesta aunque venga con texto extra, razonamiento <think> o bloques ```json */
 export function parseHints(text: string): AiHint[] {
-  let t = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+  let t = text
+    .replace(/<think>[\s\S]*?(<\/think>|$)/gi, '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```\s*$/, '');
   const start = t.search(/[[{]/);
   const end = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']'));
   if (start < 0 || end < start) return [];
@@ -279,7 +419,8 @@ export async function getAiHints(
   onProgress?: (done: number, total: number) => void,
   signal?: AbortSignal,
 ): Promise<{ hints: AiHint[]; model: string; error?: string }> {
-  const model = cfg.model || PROVIDERS[cfg.provider].defaultModel;
+  const model = await resolveModel(cfg);
+  cfg = { ...cfg, model };
   const BATCH = 60;
   const hints: AiHint[] = [];
   const errors: string[] = [];

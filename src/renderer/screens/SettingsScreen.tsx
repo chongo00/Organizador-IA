@@ -76,6 +76,10 @@ export function SettingsScreen({ settings: s, onChange, onToast }: Props) {
       const r = await api.testAi(p, m || undefined, p === 'openai' ? baseUrl : undefined);
       setTest(r);
       if (r.models.length) setModels(r.models);
+      if (r.model) {
+        setModel(r.model);
+        onChange(await api.getSettings());
+      }
     } catch (e) {
       setTest({ ok: false, message: cleanError(e), models: [] });
     }
@@ -110,7 +114,7 @@ export function SettingsScreen({ settings: s, onChange, onToast }: Props) {
                 type="password"
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="AIza…  nvapi-…  sk-ant-…"
+                placeholder="AQ.…  nvapi-…  sk-ant-…"
                 value={keyInput}
                 onChange={(e) => setKeyInput(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && saveKey()}

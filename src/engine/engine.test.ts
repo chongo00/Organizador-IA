@@ -1,9 +1,11 @@
 import { spawn } from 'child_process';
 import { promises as fsp } from 'fs';
+import http from 'http';
+import type { AddressInfo } from 'net';
 import os from 'os';
 import path from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { parseHints } from './ai';
+import { geminiError, getAiHints, modelCandidates, parseHints, testConnection } from './ai';
 import { executePlan, listHistory, undoJournal } from './executor';
 import { analyzeFolder } from './index';
 import { parseName } from './parse';
@@ -200,8 +202,94 @@ describe('IA', () => {
   });
   it('reconoce el proveedor por la clave', () => {
     expect(detectProvider(' AIzaXX')).toBe('gemini');
+    expect(detectProvider('AQ.Ab8xx')).toBe('gemini');
     expect(detectProvider('nvapi-x')).toBe('nvidia');
     expect(detectProvider('sk-ant-api03-x')).toBe('claude');
     expect(detectProvider('xyz')).toBeUndefined();
+  });
+  it('explica los errores de Google según el motivo', () => {
+    // Respuestas reales de Google a claves inventadas y a proyectos sin la API activada
+    const aq = 'got status: 401 . {"error":{"code":401,"message":"API key not valid. Please pass a valid API key.","status":"UNAUTHENTICATED","details":[{"reason":"ACCESS_TOKEN_TYPE_UNSUPPORTED"}]}}';
+    const disabled = '{"error":{"code":403,"message":"Generative Language API has not been used in project 123 before or it is disabled.","status":"PERMISSION_DENIED","details":[{"reason":"SERVICE_DISABLED"}]}}';
+    const blocked = '{"error":{"code":403,"message":"Requests to this API generativelanguage.googleapis.com method ListModels are blocked.","status":"PERMISSION_DENIED","details":[{"reason":"API_KEY_SERVICE_BLOCKED"}]}}';
+    expect(geminiError(new Error(aq)).message).toMatch(/^Google no reconoce esta clave/);
+    expect(geminiError(new Error(disabled)).message).toMatch(/^La API de Gemini no está activada/);
+    expect(geminiError(new Error(blocked)).message).toMatch(/^Esta clave de Google está restringida/);
+    expect(geminiError(new Error('{"error":{"code":400,"message":"User location is not supported for the API use.","status":"FAILED_PRECONDITION"}}')).message).toBe('Google no ofrece la API de Gemini en tu país.');
+    expect(geminiError(new Error('{"error":{"code":500,"message":"Internal error","status":"INTERNAL"}}')).message).toBe('Google: Internal error');
+  });
+  it('ignora el razonamiento <think> de los modelos que piensan en voz alta', () => {
+    const r = parseHints('<think>El usuario quiere {"id": algo}...</think>\n{"items":[{"id":"t1","title":"Interstellar","year":2014,"type":"movie","collection":""}]}');
+    expect(r).toEqual([{ id: 't1', title: 'Interstellar', year: 2014, type: 'movie', collection: undefined }]);
+  });
+  it('descarta modelos que no son de conversación y prefiere los recomendados', () => {
+    const available = ['nvidia/nemotron-3.5-embed-1b', 'some/chat-model', 'z-ai/glm-5.3-flash', 'nvidia/llama-3.1-nemotron-safety-guard-8b-v3'];
+    expect(modelCandidates('nvidia', 'meta/llama-3.3-70b-instruct', available)).toEqual(['z-ai/glm-5.3-flash', 'some/chat-model']);
+    expect(modelCandidates('nvidia', 'some/chat-model', available)[0]).toBe('some/chat-model');
+    expect(modelCandidates('openai', undefined, available)).toEqual(['llama3.1']);
+  });
+});
+
+describe('IA con un servidor que imita a NVIDIA', () => {
+  const KEY = 'nvapi-prueba';
+  const chatCalls: string[] = [];
+  let server: http.Server;
+  let baseUrl: string;
+
+  beforeAll(async () => {
+    server = http.createServer((req, res) => {
+      const send = (status: number, body: unknown) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(body));
+      };
+      if (req.headers.authorization !== `Bearer ${KEY}`) return send(401, { detail: 'Authentication failed' });
+      if (req.url === '/v1/models') {
+        // Catálogo sin el modelo por defecto, como cuando NVIDIA retira uno
+        return send(200, { data: ['nvidia/nemotron-3.5-embed-1b', 'z-ai/glm-5.3-flash', 'otro/modelo'].map((id) => ({ id })) });
+      }
+      let raw = '';
+      req.on('data', (c) => (raw += c));
+      req.on('end', () => {
+        const { model, messages } = JSON.parse(raw);
+        chatCalls.push(model);
+        if (model !== 'z-ai/glm-5.3-flash') return send(404, { detail: `Function '${model}': Not found for account` });
+        const items = JSON.parse(messages[1].content).map((c: { id: string }) => ({ id: c.id, title: 'Interstellar', year: 2014, type: 'movie', collection: '' }));
+        send(200, { choices: [{ message: { content: `<think>Es la película de Nolan.</think>{"items":${JSON.stringify(items)}}` } }] });
+      });
+    });
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+  });
+  afterAll(() => new Promise<void>((ok) => server.close(() => ok())));
+
+  it('si el modelo ya no existe, la prueba de conexión elige otro y lo dice', async () => {
+    const r = await testConnection({ provider: 'nvidia', apiKey: KEY, baseUrl });
+    expect(r.ok).toBe(true);
+    expect(r.model).toBe('z-ai/glm-5.3-flash');
+    expect(r.message).toContain('ya no existe');
+    expect(r.message).toContain('"Interstellar" (2014)');
+    expect(r.models).toHaveLength(3);
+  });
+  it('al organizar usa un modelo disponible aunque el guardado esté retirado', async () => {
+    chatCalls.length = 0;
+    const cands = [{ id: 'm1', kind: 'movie', guess: 'Interestelar', files: ['Interestelar.mkv'] }];
+    const r = await getAiHints(cands, { provider: 'nvidia', apiKey: KEY, baseUrl, model: 'meta/llama-3.3-70b-instruct' });
+    expect(r.model).toBe('z-ai/glm-5.3-flash');
+    expect(r.error).toBeUndefined();
+    expect(r.hints[0]).toMatchObject({ id: 'm1', title: 'Interstellar', year: 2014 });
+    expect(chatCalls).toEqual(['z-ai/glm-5.3-flash']);
+  });
+  it('con una clave mala lo dice claro y no prueba otros modelos', async () => {
+    const r = await testConnection({ provider: 'nvidia', apiKey: 'nvapi-mala', baseUrl });
+    expect(r).toMatchObject({ ok: false, message: 'La clave de NVIDIA no es válida' });
+  });
+  it('explica los fallos de red en lugar de "fetch failed"', async () => {
+    const closed = http.createServer();
+    await new Promise<void>((ok) => closed.listen(0, '127.0.0.1', ok));
+    const port = (closed.address() as AddressInfo).port;
+    await new Promise<void>((ok) => closed.close(() => ok()));
+    const r = await testConnection({ provider: 'nvidia', apiKey: KEY, baseUrl: `http://127.0.0.1:${port}/v1` });
+    expect(r.ok).toBe(false);
+    expect(r.message).toBe('NVIDIA no responde: el servidor rechazó la conexión');
   });
 });

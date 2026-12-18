@@ -34,6 +34,8 @@ export interface AiTestResult {
   ok: boolean;
   message: string;
   models: string[];
+  /** El modelo que funcionó, si no es el que estaba elegido (ya queda guardado) */
+  model?: string;
 }
 
 export interface OrganizerApi {

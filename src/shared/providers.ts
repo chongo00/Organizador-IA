@@ -17,16 +17,24 @@ export const PROVIDERS: Record<AiProviderId, ProviderInfo> = {
     label: 'Google Gemini',
     defaultModel: 'gemini-2.5-flash',
     keyUrl: 'https://aistudio.google.com/apikey',
-    keyPrefix: 'AIza',
+    keyPrefix: 'AQ.',
     suggested: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'],
   },
   nvidia: {
     label: 'NVIDIA',
-    defaultModel: 'meta/llama-3.3-70b-instruct',
+    defaultModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
     keyUrl: 'https://build.nvidia.com/settings/api-keys',
     keyPrefix: 'nvapi-',
     baseUrl: 'https://integrate.api.nvidia.com/v1',
-    suggested: ['meta/llama-3.3-70b-instruct', 'nvidia/llama-3.1-nemotron-70b-instruct', 'qwen/qwen2.5-72b-instruct'],
+    // Catálogo de diciembre de 2026. Si NVIDIA retira alguno, el motor elige otro disponible.
+    suggested: [
+      'nvidia/nemotron-3.5-lightning-30b-a3b',
+      'qwen/qwen4-35b-a3b',
+      'z-ai/glm-5.3-flash',
+      'minimaxai/minimax-m3.1-flash',
+      'moonshotai/kimi-k3.1-pro',
+      'google/gemma-3-12b-it',
+    ],
   },
   claude: {
     label: 'Claude (Anthropic)',
@@ -48,7 +56,8 @@ export const PROVIDER_ORDER: AiProviderId[] = ['gemini', 'claude', 'nvidia', 'op
 /** Reconoce el proveedor por el formato de la clave */
 export function detectProvider(key: string): AiProviderId | undefined {
   const k = key.trim();
-  if (k.startsWith('AIza')) return 'gemini';
+  // Google AI Studio da claves "AQ." desde mayo de 2026; las antiguas empiezan por "AIza"
+  if (k.startsWith('AIza') || k.startsWith('AQ.')) return 'gemini';
   if (k.startsWith('nvapi-')) return 'nvidia';
   if (k.startsWith('sk-ant-')) return 'claude';
   return undefined;

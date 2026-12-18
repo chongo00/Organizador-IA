@@ -2,7 +2,7 @@
   "name": "organizador-ia",
   "productName": "Organizador IA",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Ordena carpetas de películas, series, anime y archivos: cada cosa a su carpeta con su nombre correcto. Funciona sin internet; IA opcional.",
   "author": "chongo00",
   "type": "module",

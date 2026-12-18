@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, shell } from 'electron';
 import { promises as fsp, statSync } from 'fs';
 import path from 'path';
 import { analyzeFolder, executePlan, listHistory, testConnection, undoJournal } from '../src/engine';
@@ -268,7 +268,10 @@ function registerIpc() {
   ipcMain.handle(IPC.testAi, async (_e, provider: AiProviderId, model?: string, baseUrl?: string) => {
     const apiKey = await loadKey(provider);
     if (!apiKey && provider !== 'openai') return { ok: false, message: 'Primero pega y guarda una clave', models: [] };
-    return testConnection({ provider, apiKey, model: model || undefined, baseUrl: baseUrl || undefined });
+    const r = await testConnection({ provider, apiKey, model: model || undefined, baseUrl: baseUrl || undefined });
+    // Se recuerda el modelo que funcionó para no volver a pedir uno retirado al organizar
+    if (r.ok && r.model) await saveSettings({ ai: { ...(await loadSettings()).ai, models: { [provider]: r.model } } });
+    return r;
   });
   ipcMain.handle(IPC.openPath, async (_e, p: string) => {
     const err = await shell.openPath(p);
@@ -277,6 +280,16 @@ function registerIpc() {
   ipcMain.handle(IPC.openExternal, async (_e, url: string) => {
     if (ALLOWED_LINKS.includes(url)) await shell.openExternal(url);
   });
+}
+
+/**
+ * Las peticiones a la IA salen por la red de Chromium en lugar de la de Node. Así usan los certificados
+ * y el proxy de Windows, y funcionan aunque un antivirus (Avast, Kaspersky, ESET...) revise las
+ * conexiones seguras con su propio certificado, que Node no reconoce.
+ */
+function useSystemNetwork() {
+  globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) =>
+    net.fetch(input instanceof URL ? input.href : input, init)) as typeof fetch;
 }
 
 // ---------------------------------------------------------------------------
@@ -292,6 +305,7 @@ if (!app.requestSingleInstanceLock()) {
     if (folder) send(IPC.openFolder, folder);
   });
   app.whenReady().then(() => {
+    useSystemNetwork();
     registerIpc();
     createWindow();
   });
