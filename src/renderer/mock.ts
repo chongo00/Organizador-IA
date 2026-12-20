@@ -60,11 +60,20 @@ function samplePlan(): Plan {
       title: 'Ciudad Norte',
       destRel: 'Series\\Ciudad Norte',
       detail: '1 temporada, 8 episodios',
+      missing: 'faltan 2 episodios',
       ops: [
         op(i++, 'Ciudad.Norte.S01E04.El.mercado.mkv', 'Series\\Ciudad Norte\\Ciudad Norte - S01E04 - El mercado.mkv'),
         op(i++, 'Ciudad.Norte.S01E04.El.mercado.es.srt', 'Series\\Ciudad Norte\\Ciudad Norte - S01E04 - El mercado.es.srt', 40_000),
+        {
+          id: `o${i++}`,
+          kind: 'write' as const,
+          from: '',
+          to: `${ROOT}\\Series\\Ciudad Norte\\Faltan episodios.txt`,
+          size: 300,
+          content: 'Episodios que faltan de Ciudad Norte\r\n\r\nTemporada 1: S01E03, S01E06\r\n',
+        },
       ],
-      unchanged: 0,
+      unchanged: 6,
     },
     {
       id: 'u5',
@@ -142,7 +151,7 @@ function samplePlan(): Plan {
     profile: { type: 'mixed' },
     units,
     emptyDirs: [],
-    stats: { files: 864, bytes: ops.reduce((a, o) => a + o.size, 0), ops: ops.length, renamed: ops.length - 1, unchanged: 0, junk: 1, duplicates: 1 },
+    stats: { files: 864, bytes: ops.reduce((a, o) => a + o.size, 0), ops: ops.filter((o) => o.kind !== 'write').length, renamed: ops.length - 2, unchanged: 6, junk: 1, duplicates: 1, notes: ops.filter((o) => o.kind === 'write').length },
     warnings: [],
     ai: { provider: 'Google Gemini', model: 'gemini-2.5-flash', improved: 6 },
   };
@@ -199,6 +208,7 @@ export function createMockApi(): OrganizerApi {
         skipped: 1,
         failed: 0,
         removedDirs: 46,
+        notes: 2,
         durationMs: 2400,
         cancelled,
         issues: [

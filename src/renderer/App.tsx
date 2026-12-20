@@ -100,7 +100,7 @@ export default function App({ initialUi }: { initialUi: Ui }) {
         const plan = await api.analyze(root);
         const s = await api.getSettings();
         setSettings(s);
-        if (s.autoOrganize && plan.stats.ops > 0) await execute(plan, new Set());
+        if (s.autoOrganize && plan.stats.ops + plan.stats.notes > 0) await execute(plan, new Set());
         else setStage({ kind: 'plan', plan, skip: new Set() });
       } catch (e) {
         const msg = cleanError(e);

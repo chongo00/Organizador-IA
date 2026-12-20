@@ -2,7 +2,7 @@
   "name": "organizador-ia",
   "productName": "Organizador IA",
   "private": true,
-  "version": "2.1.1",
+  "version": "2.2.0",
   "description": "Sortify ordena cualquier carpeta: cada archivo a la carpeta de su tipo, y películas y series con su nombre correcto. Funciona sin internet; IA opcional.",
   "author": "chongo00",
   "type": "module",

@@ -159,7 +159,7 @@ describe('ejecutor', () => {
         },
       ],
       emptyDirs: [],
-      stats: { files: 0, bytes: 0, ops: 0, renamed: 0, unchanged: 0, junk: 0, duplicates: 0 },
+      stats: { files: 0, bytes: 0, ops: 0, renamed: 0, unchanged: 0, junk: 0, duplicates: 0, notes: 0 },
       warnings: [],
     };
     if (process.platform === 'win32') await lockFile(path.join(root, 'ocupado.mkv'), 1200);

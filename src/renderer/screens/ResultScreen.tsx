@@ -31,6 +31,12 @@ export function ResultScreen({ plan, result: r, onOpen, onUndo, onAgain, onNew }
         ? L('1 tenía algún problema y se arregló solo', '1 had a problem and was fixed automatically')
         : L(`${r.fixed} tenían algún problema y se arreglaron solos`, `${r.fixed} had a problem and were fixed automatically`),
     );
+  if (r.notes)
+    extra.push(
+      r.notes === 1
+        ? L('se dejó un aviso de episodios que faltan («Faltan episodios.txt»)', 'a missing-episodes note was left ("Faltan episodios.txt")')
+        : L(`se dejaron ${r.notes} avisos de episodios que faltan («Faltan episodios.txt»)`, `${r.notes} missing-episodes notes were left ("Faltan episodios.txt")`),
+    );
   if (r.removedDirs) extra.push(L('se quitaron ', '') + pluralL(r.removedDirs, ['carpeta vacía', 'carpetas vacías'], ['empty folder removed', 'empty folders removed']));
   const extraText = extra.length ? ` ${extra.join(L(' y ', ' and ')).replace(/^./, (c) => c.toUpperCase())}.` : '';
 

@@ -896,6 +896,10 @@ select {
 .unit-sub > span:not(.tape) {
   white-space: nowrap;
 }
+/* Lo que le falta a una serie: es información para actuar (qué descargar), por eso el color de aviso */
+.unit-sub .missing {
+  color: var(--warn);
+}
 .unit-sub .dest {
   color: var(--ink-3);
   overflow: hidden;

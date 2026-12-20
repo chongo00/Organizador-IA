@@ -57,6 +57,8 @@ export async function analyzeFolder(root: string, opts: AnalyzeOptions): Promise
     }
   }
 
+  // Texto de los avisos de episodios que ya había, para reescribirlos solo si cambian
+  for (const n of c.notes) c.noteText.set(n.file.abs, await fsp.readFile(n.file.abs, 'utf8').catch(() => ''));
   const plan = layout(c, opts.options);
   if (aiInfo) plan.ai = aiInfo;
   emit({ phase: 'done', current: 1, total: 1, message: L('Listo', 'Done') });

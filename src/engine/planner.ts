@@ -15,6 +15,7 @@ import {
   IMAGE_EXT,
   JUNK_NAMES,
   KNOWN_ANIME,
+  LANGUAGE_CODES,
   SUBTITLE_EXT,
   VIDEO_EXT,
   categoryForExt,
@@ -129,6 +130,10 @@ export interface Collected {
   emptyDirs: DirNode[];
   duplicates: Array<{ file: FileEntry; of: string }>;
   warnings: string[];
+  /** Avisos "Faltan episodios.txt" que ya había: no se mueven, se actualizan o se borran */
+  notes: Array<{ file: FileEntry; dir: DirNode }>;
+  /** Texto actual de cada aviso (ruta absoluta -> texto), para no reescribirlo si no cambió */
+  noteText: Map<string, string>;
 }
 
 /** Corrección sugerida por la IA para una unidad */
@@ -296,6 +301,8 @@ export function collect(root: string, tree: DirNode): Collected {
     junk: [],
     emptyDirs: [],
     duplicates: [],
+    notes: [],
+    noteText: new Map(),
     warnings: [],
   };
 
@@ -312,10 +319,18 @@ export function collect(root: string, tree: DirNode): Collected {
   /** Carpetas de primer nivel (o dentro de un contenedor) que contienen video */
   const mediaTopDirs: Array<{ dir: DirNode; container?: CategoryId }> = [];
 
+  /** Carpetas que solo tienen subtítulos: si ninguno encaja con un episodio o película, se mueven enteras */
+  const subtitleDirs = new Map<DirNode, { container?: CategoryId; matched: boolean; loose: LooseUnit[] }>();
+  const isSubtitleDir = (d: DirNode) => d.dirs.length === 0 && d.files.length > 0 && d.files.every((f) => SUBTITLE_EXT.has(f.ext));
+
   const visitLevel = (node: DirNode, container: CategoryId | undefined) => {
     for (const file of node.files) {
       if (JUNK_NAMES.has(file.name.toLowerCase())) {
         out.junk.push(file);
+        continue;
+      }
+      if (file.name.toLowerCase() === MISSING_NOTE_NAME.toLowerCase()) {
+        out.notes.push({ file, dir: node });
         continue;
       }
       if (VIDEO_EXT.has(file.ext)) {
@@ -340,6 +355,9 @@ export function collect(root: string, tree: DirNode): Collected {
       if (d.hasVideo) {
         mediaTopDirs.push({ dir: d, container });
         decompose(d, [d], container);
+      } else if (isSubtitleDir(d)) {
+        subtitleDirs.set(d, { container, matched: false, loose: [] });
+        decompose(d, [d], container);
       } else {
         const cat = container && container !== 'peliculas' && container !== 'series' ? container : dominantCategory(d);
         out.folders.push({ kind: 'folder', id: nextId('f'), dir: d, category: cat, container });
@@ -351,6 +369,10 @@ export function collect(root: string, tree: DirNode): Collected {
     for (const file of node.files) {
       if (JUNK_NAMES.has(file.name.toLowerCase())) {
         out.junk.push(file);
+        continue;
+      }
+      if (file.name.toLowerCase() === MISSING_NOTE_NAME.toLowerCase()) {
+        out.notes.push({ file, dir: node });
         continue;
       }
       const ctx: Ctx = { dir: node, ancestors, container };
@@ -525,6 +547,8 @@ export function collect(root: string, tree: DirNode): Collected {
     if (v.folderTitle && keyOf(v.folderTitle) === key) {
       s.titleVotes.set(v.folderTitle, (s.titleVotes.get(v.folderTitle) ?? 0) + 1);
     }
+    // Una serie ya ordenada conserva el nombre de su carpeta aunque lleguen archivos nuevos escritos de otra forma
+    if (v.titleDir && looksOrganized(v)) s.titleVotes.set(v.titleDir.name, (s.titleVotes.get(v.titleDir.name) ?? 0) + 1000);
     if (v.p.animeHint) s.animeVotes++;
     if (v.p.isDocumentary) s.docVotes++;
     // Carpetas que pertenecen a la serie (desde la carpeta del título hacia abajo)
@@ -574,7 +598,9 @@ export function collect(root: string, tree: DirNode): Collected {
       if (missing.length === 1 && nums.size > 0 && !nums.has(1)) missing[0].episode = 1;
       // Duplicados: mismo episodio dos veces
       const seen = new Map<string, Episode>();
-      for (const e of eps.sort((a, b) => (a.item.p.copyIndex ?? 0) - (b.item.p.copyIndex ?? 0))) {
+      // Lo que ya estaba ordenado es siempre el original; la copia es lo que llega nuevo
+      const order = (e: Episode) => (looksOrganized(e.item) ? -1 : (e.item.p.copyIndex ?? 0));
+      for (const e of eps.sort((a, b) => order(a) - order(b))) {
         if (e.episode === undefined) continue;
         const k = `${e.episode}-${e.label ?? ''}-${e.episodeEnd ?? ''}`;
         const prev = seen.get(k);
@@ -663,6 +689,10 @@ export function collect(root: string, tree: DirNode): Collected {
   const homeMovie = new Map<DirNode, MovieUnit>();
   for (const m of out.movies) if (m.home) homeMovie.set(m.home, m);
   const seriesOfDir = (d: DirNode) => out.series.find((s) => s.dirs.has(d));
+  const markMatched = (ctx: Ctx) => {
+    const sd = ctx.ancestors[0] && subtitleDirs.get(ctx.ancestors[0]);
+    if (sd) sd.matched = true;
+  };
 
   for (const { file, ctx } of liveFiles) {
     // 1) Dentro de la carpeta propia de una película
@@ -683,9 +713,18 @@ export function collect(root: string, tree: DirNode): Collected {
         }
         const season = sp.season ?? seasonCtx ?? 1;
         const epNum = sp.episode ?? sp.numbered?.number;
+        const stemL = file.stem.toLowerCase();
+        const byName = owner.episodes
+          .filter((e) => {
+            const v = e.item.file.stem.toLowerCase();
+            return !e.duplicateOf && (stemL === v || stemL.startsWith(`${v}.`));
+          })
+          .sort((a, b) => b.item.file.stem.length - a.item.file.stem.length)[0];
+        const sameEp = owner.episodes.filter(
+          (e) => epNum !== undefined && e.season === season && e.episode === epNum && !e.duplicateOf,
+        );
         const target =
-          owner.episodes.find((e) => e.item.file.stem === file.stem) ??
-          owner.episodes.find((e) => epNum !== undefined && e.season === season && e.episode === epNum && !e.duplicateOf);
+          byName ?? sameEp.find((e) => (e.label ?? '') === (sp.episodeLabel ?? '')) ?? sameEp.find((e) => !e.label);
         if (target) {
           target.subtitles.push(file);
           continue;
@@ -714,14 +753,49 @@ export function collect(root: string, tree: DirNode): Collected {
       match.attachments.push(file);
       continue;
     }
+    // 3b) Subtítulo de un episodio o una película del plan, aunque esté en otra carpeta (suelto o ya ordenado)
+    if (SUBTITLE_EXT.has(file.ext)) {
+      const dirP = ctx.ancestors.length ? parseName(ctx.dir.name) : undefined;
+      const epNum = fp.episode ?? fp.numbered?.number;
+      if (epNum !== undefined) {
+        const sk = keyOf(fp.title || fp.numbered?.title || dirP?.title || '');
+        const season = fp.season ?? dirP?.season ?? 1;
+        const series = sk ? out.series.find((s) => s.key === sk || keyOf(s.title) === sk) : undefined;
+        const candidates = series?.episodes.filter((e) => e.season === season && e.episode === epNum && !e.duplicateOf) ?? [];
+        const ep = candidates.find((e) => (e.label ?? '') === (fp.episodeLabel ?? '')) ?? candidates.find((e) => !e.label);
+        if (ep) {
+          ep.subtitles.push(file);
+          markMatched(ctx);
+          continue;
+        }
+      } else if (fk) {
+        const cands = out.movies.filter((m) => keyOf(m.title) === fk && (!fp.year || !m.year || fp.year === m.year));
+        const movie = cands.length === 1 ? cands[0] : cands.find((m) => fp.year !== undefined && m.year === fp.year);
+        if (movie) {
+          movie.attachments.push(file);
+          markMatched(ctx);
+          continue;
+        }
+      }
+    }
     // 4) Archivo suelto
-    out.loose.push({
+    const looseItem: LooseUnit = {
       kind: 'file',
       id: nextId('l'),
       file,
       category: categoryForExt(file.ext),
       container: ctx.container,
-    });
+    };
+    out.loose.push(looseItem);
+    const sd = ctx.ancestors[0] && subtitleDirs.get(ctx.ancestors[0]);
+    if (sd) sd.loose.push(looseItem);
+  }
+  // Carpetas de subtítulos en las que nada encajó: se mueven enteras, como antes
+  for (const [dir, sd] of subtitleDirs) {
+    if (sd.matched) continue;
+    for (const l of sd.loose) out.loose.splice(out.loose.indexOf(l), 1);
+    const cat = sd.container && sd.container !== 'peliculas' && sd.container !== 'series' ? sd.container : dominantCategory(dir);
+    out.folders.push({ kind: 'folder', id: nextId('f'), dir, category: cat, container: sd.container });
   }
 
   // Videos personales
@@ -780,7 +854,7 @@ export function applyAiHints(c: Collected, hints: AiHint[]): number {
     const h = byId.get(s.id);
     if (!h) continue;
     let changed = false;
-    if (h.title && h.title.trim() && h.title !== s.title) {
+    if (h.title && h.title.trim() && h.title !== s.title && !s.episodes.some((e) => looksOrganized(e.item))) {
       s.title = h.title.trim();
       s.aiTitle = s.title;
       changed = true;
@@ -878,6 +952,114 @@ function detectProfile(c: Collected): RootProfile {
   return { type: 'mixed' };
 }
 
+/** El video ya tiene el nombre que le da este programa dentro de la carpeta de su serie ("Serie/Temporada 1/Serie - S01E01") */
+function looksOrganized(v: VideoItem): boolean {
+  const t = v.titleDir?.name;
+  if (!t) return false;
+  const stem = v.file.stem;
+  return stem.toLowerCase().startsWith(t.toLowerCase()) && /^ - S\d{2,}E\d/i.test(stem.slice(t.length));
+}
+
+/** Carpeta de un archivo, relativa a la raíz y con "/" */
+function relDirOf(f: FileEntry): string {
+  const i = f.rel.lastIndexOf('/');
+  return i < 0 ? '' : f.rel.slice(0, i);
+}
+
+const sameRel = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/**
+ * El archivo ya está en la carpeta que le toca y su nombre empieza por el que le daríamos:
+ * se deja tal cual, para no renumerar versiones ni subtítulos de algo que ya estaba ordenado.
+ */
+function keepsName(file: FileEntry, dir: string, prefix: string, rest: RegExp): boolean {
+  if (!sameRel(relDirOf(file), dir)) return false;
+  if (!file.stem.toLowerCase().startsWith(prefix.toLowerCase())) return false;
+  return rest.test(file.stem.slice(prefix.length));
+}
+
+/** Lo que puede seguir al nombre del video en un subtítulo: ".es", ".es.2", ".2" */
+const SUB_REST = /^(?:\.([a-z]{2,3}(?:-[a-z0-9]{2,3})?))?(?:\.(\d{1,2}))?$/i;
+/** Lo que puede seguir al código de un episodio: nada, " - Título", " (versión 2)" */
+const EPISODE_REST = /^(?:$|\s)/;
+/** Lo que puede seguir al nombre de una película: nada, " - Parte 1", " - Versión 2", " - 1080p" */
+const MOVIE_REST = /^(?:$| - )/;
+
+export const MISSING_NOTE_NAME = 'Faltan episodios.txt';
+
+interface Gap {
+  season: number;
+  /** Falta la temporada entera */
+  whole: boolean;
+  /** Episodios que faltan, en tramos [desde, hasta] */
+  ranges: Array<[number, number]>;
+}
+
+/**
+ * Episodios que faltan: en cada temporada, del 1 al último que hay; y temporadas enteras que faltan
+ * antes de la última. No cuenta especiales (temporada 0) ni episodios intermedios como el 7.5.
+ */
+function missingEpisodes(eps: Episode[]): Gap[] {
+  const bySeason = new Map<number, Set<number>>();
+  for (const e of eps) {
+    if (e.duplicateOf || e.episode === undefined || e.season < 1 || e.label) continue;
+    const set = bySeason.get(e.season) ?? new Set<number>();
+    const end = Math.max(e.episode, e.episodeEnd ?? e.episode);
+    for (let n = e.episode; n <= end; n++) set.add(n);
+    bySeason.set(e.season, set);
+  }
+  if (!bySeason.size) return [];
+  const gaps: Gap[] = [];
+  const lastSeason = Math.max(...bySeason.keys());
+  for (let season = 1; season <= lastSeason; season++) {
+    const have = bySeason.get(season);
+    if (!have) {
+      gaps.push({ season, whole: true, ranges: [] });
+      continue;
+    }
+    const ranges: Array<[number, number]> = [];
+    const last = Math.max(...have);
+    for (let n = 1; n <= last; n++) {
+      if (have.has(n)) continue;
+      const prev = ranges[ranges.length - 1];
+      if (prev && prev[1] === n - 1) prev[1] = n;
+      else ranges.push([n, n]);
+    }
+    if (ranges.length) gaps.push({ season, whole: false, ranges });
+  }
+  return gaps;
+}
+
+function missingNoteText(title: string, gaps: Gap[], widthOf: Map<number, number>): string {
+  const code = (season: number, n: number) => `S${pad(season, 2)}E${pad(n, widthOf.get(season) ?? 2)}`;
+  const lines = [L(`Episodios que faltan de ${title}`, `Missing episodes of ${title}`), ''];
+  for (const g of gaps) {
+    const label = L(`Temporada ${g.season}`, `Season ${g.season}`);
+    if (g.whole) {
+      lines.push(`${label}: ${L('toda la temporada', 'the whole season')}`);
+      continue;
+    }
+    const parts = g.ranges.map(([a, b]) => {
+      if (a === b) return code(g.season, a);
+      if (b === a + 1) return `${code(g.season, a)}, ${code(g.season, b)}`;
+      return `${code(g.season, a)} ${L('a', 'to')} ${code(g.season, b)}`;
+    });
+    lines.push(`${label}: ${parts.join(', ')}`);
+  }
+  lines.push(
+    '',
+    L(
+      'Sortify cuenta del episodio 1 al último que tienes de cada temporada. Si una temporada tiene más episodios (por ejemplo, porque sigue en emisión), esos no salen aquí.',
+      'Sortify counts from episode 1 to the last one you have in each season. If a season has more episodes (because it is still airing, for example), those are not listed here.',
+    ),
+    L(
+      'Esta nota se actualiza cada vez que ordenas la carpeta y se borra sola cuando ya no falta nada.',
+      'This note is updated every time you sort the folder and removes itself once nothing is missing.',
+    ),
+  );
+  return `${lines.join('\r\n')}\r\n`;
+}
+
 interface LayoutCtx {
   c: Collected;
   options: OrganizeOptions;
@@ -930,14 +1112,42 @@ function makeOp(lc: LayoutCtx, unit: PlanUnit, file: FileEntry, destRel: string,
   unit.ops.push({ id: `o${++lc.ops}`, kind: 'move', from: file.abs, to, size: file.size, note });
 }
 
-function subtitleNames(base: string, subs: FileEntry[]): Array<{ file: FileEntry; name: string }> {
-  const result: Array<{ file: FileEntry; name: string }> = [];
-  const usedLang = new Map<string, number>();
+/**
+ * Nombres para los subtítulos de un video: "Base.es.srt", "Base.es.2.srt", "Base.srt".
+ * Los que ya están junto al video con un nombre válido se quedan como están (van primero)
+ * y los nuevos toman el siguiente número libre de su idioma.
+ */
+function subtitleNames(base: string, subs: FileEntry[], dir?: string): Array<{ file: FileEntry; name: string }> {
+  const kept: Array<{ file: FileEntry; name: string }> = [];
+  const fresh: FileEntry[] = [];
+  const taken = new Map<string, Set<number>>();
+  const takenFor = (tag: string) => {
+    let set = taken.get(tag);
+    if (!set) taken.set(tag, (set = new Set()));
+    return set;
+  };
   for (const s of subs) {
-    const lang = parseName(s.stem).language;
-    const tag = lang ?? '';
-    const n = (usedLang.get(tag) ?? 0) + 1;
-    usedLang.set(tag, n);
+    if (dir !== undefined && sameRel(relDirOf(s), dir) && s.stem.toLowerCase().startsWith(base.toLowerCase())) {
+      const m = SUB_REST.exec(s.stem.slice(base.length));
+      if (m) {
+        const tag = m[1] ? (LANGUAGE_CODES[m[1].toLowerCase()] ?? m[1].toLowerCase()) : '';
+        const n = m[2] ? Number(m[2]) : 1;
+        if (!takenFor(tag).has(n)) {
+          takenFor(tag).add(n);
+          kept.push({ file: s, name: s.name });
+          continue;
+        }
+      }
+    }
+    fresh.push(s);
+  }
+  const result = [...kept];
+  for (const s of fresh) {
+    const tag = parseName(s.stem).language ?? '';
+    const used = takenFor(tag);
+    let n = 1;
+    while (used.has(n)) n++;
+    used.add(n);
     let name = base;
     if (tag) name += `.${tag}`;
     if (n > 1) name += `.${n}`;
@@ -1040,10 +1250,18 @@ export function layout(c: Collected, options: OrganizeOptions): Plan {
     const samples = m.videos.filter((v) => v.p.isSample);
     const parts = new Set(mains.map((v) => v.p.part).filter((x) => x !== undefined));
     const qualities = new Set(mains.map((v) => v.p.quality ?? ''));
-    mains.forEach((v, i) => {
+    const keptMains = mains.filter((v) => keepsName(v.file, movieDir, base, MOVIE_REST));
+    for (const v of keptMains) makeOp(lc, unit, v.file, v.file.rel);
+    const newMains = mains.filter((v) => !keptMains.includes(v));
+    newMains.forEach((v, i) => {
       let name = base;
       if (v.p.part !== undefined && parts.size > 1) name += ` - Parte ${v.p.part}`;
-      else if (mains.length > 1 && parts.size <= 1) {
+      else if (keptMains.length) {
+        // Ya había una copia ordenada: la nueva es otra versión
+        let n = 2;
+        while (lc.used.has(joinRel(movieDir, `${base} - Versión ${n}.${v.file.ext}`).toLowerCase())) n++;
+        name += ` - Versión ${n}`;
+      } else if (mains.length > 1 && parts.size <= 1) {
         name += qualities.size === mains.length && v.p.quality ? ` - ${v.p.quality}` : i > 0 ? ` - Versión ${i + 1}` : '';
       }
       makeOp(lc, unit, v.file, joinRel(movieDir, `${name}.${v.file.ext}`));
@@ -1051,7 +1269,7 @@ export function layout(c: Collected, options: OrganizeOptions): Plan {
     for (const s of samples) makeOp(lc, unit, s.file, joinRel(movieDir, `${base} - Muestra.${s.file.ext}`));
     const mainBase = mains.length === 1 ? base : `${base}${parts.size > 1 ? ' - Parte 1' : ''}`;
     const subs = m.attachments.filter((a) => SUBTITLE_EXT.has(a.ext));
-    for (const s of subtitleNames(mainBase, subs)) makeOp(lc, unit, s.file, joinRel(movieDir, s.name));
+    for (const s of subtitleNames(mainBase, subs, movieDir)) makeOp(lc, unit, s.file, joinRel(movieDir, s.name));
     const images = m.attachments.filter((a) => IMAGE_EXT.has(a.ext));
     for (const img of images) {
       const name = images.length === 1 ? `poster.${img.ext}` : `${sanitizeName(img.stem)}.${img.ext}`;
@@ -1078,7 +1296,13 @@ export function layout(c: Collected, options: OrganizeOptions): Plan {
     const title = sanitizeName(s.title, 120);
     const seriesDir = single && profile.category === cat ? '' : joinRel(catBase(lc, cat), title);
     const seasons = new Set(s.episodes.map((e) => e.season));
-    const useSeasonFolders = options.seasonFolders === 'always' || seasons.size > 1;
+    // Si la serie ya estaba ordenada en carpetas "Temporada N", se siguen usando aunque llegue una sola temporada
+    const hadSeasonFolders = s.episodes.some((e) => {
+      const d = relDirOf(e.item.file);
+      const i = d.lastIndexOf('/');
+      return sameRel(i < 0 ? '' : d.slice(0, i), seriesDir) && /^(?:temporada \d+|especiales)$/i.test(d.slice(i + 1));
+    });
+    const useSeasonFolders = options.seasonFolders === 'always' || seasons.size > 1 || hadSeasonFolders;
     const widthOf = new Map<number, number>();
     for (const e of s.episodes) {
       const n = e.episodeEnd ?? e.episode ?? 0;
@@ -1101,26 +1325,50 @@ export function layout(c: Collected, options: OrganizeOptions): Plan {
     const sorted = [...s.episodes].sort(
       (a, b) => a.season - b.season || (a.episode ?? 9999) - (b.episode ?? 9999) || a.item.file.name.localeCompare(b.item.file.name),
     );
-    const seenEp = new Map<string, number>();
-    for (const e of sorted) {
-      const dir = joinRel(seriesDir, seasonDir(e.season));
+    const codeOf = (e: Episode) => {
       const width = widthOf.get(e.season) ?? 2;
+      const num = e.label ? e.label.replace(/^(\d+)/, (d) => pad(Number(d), width)) : pad(e.episode ?? 0, width);
+      let code = `S${pad(e.season, 2)}E${num}`;
+      if (e.episodeEnd && e.episodeEnd !== e.episode) code += `-E${pad(e.episodeEnd, width)}`;
+      return code;
+    };
+    // 1) Episodios que ya están en su sitio con su nombre: no se tocan, ni ellos ni sus subtítulos.
+    //    Así una serie ya ordenada solo recibe lo nuevo, sin renumerar versiones ni subtítulos.
+    const versionsTaken = new Map<string, Set<number>>();
+    const kept = new Set<Episode>();
+    for (const e of sorted) {
+      if (e.episode === undefined) continue;
+      const code = codeOf(e);
+      const dir = joinRel(seriesDir, seasonDir(e.season));
+      if (!keepsName(e.item.file, dir, `${title} - ${code}`, EPISODE_REST)) continue;
+      const v = Number(/\((?:versi[oó]n|version)\s*(\d{1,2})\)\s*$/iu.exec(e.item.file.stem)?.[1] ?? 1);
+      const taken = versionsTaken.get(code) ?? new Set<number>();
+      taken.add(v);
+      versionsTaken.set(code, taken);
+      kept.add(e);
+      makeOp(lc, unit, e.item.file, e.item.file.rel);
+      for (const sub of subtitleNames(e.item.file.stem, e.subtitles, dir)) makeOp(lc, unit, sub.file, joinRel(dir, sub.name));
+    }
+    // 2) Lo nuevo (o lo que estaba mal puesto) toma su nombre y la siguiente versión libre
+    for (const e of sorted) {
+      if (kept.has(e)) continue;
+      const dir = joinRel(seriesDir, seasonDir(e.season));
       let epBase: string;
       if (e.episode === undefined) {
         epBase = sanitizeName(e.item.file.stem);
       } else {
-        const num = e.label ? e.label.replace(/^(\d+)/, (d) => pad(Number(d), width)) : pad(e.episode, width);
-        let code = `S${pad(e.season, 2)}E${num}`;
-        if (e.episodeEnd && e.episodeEnd !== e.episode) code += `-E${pad(e.episodeEnd, width)}`;
+        const code = codeOf(e);
         epBase = `${title} - ${code}`;
-        const k = code;
-        const count = (seenEp.get(k) ?? 0) + 1;
-        seenEp.set(k, count);
+        const taken = versionsTaken.get(code) ?? new Set<number>();
+        let n = 1;
+        while (taken.has(n)) n++;
+        taken.add(n);
+        versionsTaken.set(code, taken);
         if (options.episodeTitles && e.epTitle) epBase += ` - ${sanitizeName(e.epTitle, 80)}`;
-        if (count > 1) epBase += ` (versión ${count})`;
+        if (n > 1) epBase += ` (versión ${n})`;
       }
       makeOp(lc, unit, e.item.file, joinRel(dir, `${epBase}.${e.item.file.ext}`));
-      for (const sub of subtitleNames(epBase, e.subtitles)) makeOp(lc, unit, sub.file, joinRel(dir, sub.name));
+      for (const sub of subtitleNames(epBase, e.subtitles, dir)) makeOp(lc, unit, sub.file, joinRel(dir, sub.name));
     }
     const docExtras = s.extras.filter((x) => !IMAGE_EXT.has(x.file.ext) && !SUBTITLE_EXT.has(x.file.ext));
     for (const x of s.extras) {
@@ -1128,6 +1376,29 @@ export function layout(c: Collected, options: OrganizeOptions): Plan {
       const intoExtras = docExtras.length >= 2 && docExtras.includes(x);
       const dir = joinRel(seriesDir, intoExtras ? 'Extras' : seasonDir(x.season));
       makeOp(lc, unit, x.file, joinRel(dir, `${sanitizeName(x.file.stem)}${x.file.ext ? `.${x.file.ext}` : ''}`));
+    }
+    if (options.missingEpisodesNote) {
+      const noteRel = joinRel(seriesDir, MISSING_NOTE_NAME);
+      const noteAbs = path.join(c.root, ...noteRel.split('/'));
+      const gaps = missingEpisodes(s.episodes);
+      const text = gaps.length ? missingNoteText(title, gaps, widthOf) : undefined;
+      const current = c.notes.find((n) => sameRel(n.file.rel, noteRel));
+      const write = (to: string, content?: string) =>
+        unit.ops.push({ id: `o${++lc.ops}`, kind: 'write', from: '', to, size: content ? Buffer.byteLength(content) : 0, content });
+      if (text !== undefined && (!current || c.noteText.get(current.file.abs) !== text)) write(noteAbs, text);
+      else if (text === undefined && current) write(noteAbs);
+      // Un aviso que quedó en otra carpeta de la misma serie (antes de reordenarla) sobra
+      for (const n of c.notes) if (n !== current && s.dirs.has(n.dir)) write(n.file.abs);
+      if (gaps.length) {
+        const count = gaps.reduce((a, g) => a + (g.whole ? 0 : g.ranges.reduce((x, [p, q]) => x + q - p + 1, 0)), 0);
+        const whole = gaps.filter((g) => g.whole).length;
+        unit.missing = [
+          count ? L(`falta${count === 1 ? '' : 'n'} ${count} episodio${count === 1 ? '' : 's'}`, `${count} episode${count === 1 ? '' : 's'} missing`) : '',
+          whole ? L(`falta${whole === 1 ? '' : 'n'} ${whole} temporada${whole === 1 ? '' : 's'}`, `${whole} season${whole === 1 ? '' : 's'} missing`) : '',
+        ]
+          .filter(Boolean)
+          .join(', ');
+      }
     }
     const epCount = s.episodes.length;
     unit.detail = [
@@ -1246,7 +1517,7 @@ export function layout(c: Collected, options: OrganizeOptions): Plan {
   const renamed = allOps.filter(
     (o) => o.kind === 'move' && path.basename(o.from) !== path.basename(o.to),
   ).length;
-  const files = units.reduce((n, u) => n + u.ops.length + u.unchanged, 0);
+  const files = units.reduce((n, u) => n + u.ops.filter((o) => o.kind !== 'write').length + u.unchanged, 0);
   const plan: Plan = {
     id: `plan-${Date.now()}`,
     root: c.root,
@@ -1260,11 +1531,12 @@ export function layout(c: Collected, options: OrganizeOptions): Plan {
     stats: {
       files,
       bytes: c.tree.totalSize,
-      ops: allOps.length,
+      ops: allOps.filter((o) => o.kind !== 'write').length,
       renamed,
       unchanged: units.reduce((n, u) => n + u.unchanged, 0),
       junk: c.junk.length,
       duplicates: c.duplicates.length,
+      notes: allOps.filter((o) => o.kind === 'write').length,
     },
     warnings: c.warnings,
   };

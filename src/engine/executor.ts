@@ -26,6 +26,8 @@ type JournalLine =
   | { type: 'move'; from: string; to: string; dir?: boolean }
   | { type: 'trash'; from: string }
   | { type: 'rmdir'; path: string }
+  /** Aviso escrito o borrado; previous es el texto que tenía antes (null si no existía) */
+  | { type: 'write'; path: string; previous: string | null }
   | { type: 'end'; done: number; fixed: number; skipped: number; failed: number; cancelled: boolean }
   | { type: 'undone'; at: number; restored: number; failed: number };
 
@@ -251,6 +253,7 @@ export class Executor {
   private async runOp(op: PlanOp): Promise<OpResult | 'defer'> {
     const base: OpResult = { opId: op.id, status: 'ok', from: op.from, to: op.to };
     this.fixes = [];
+    if (op.kind === 'write') return this.writeNote(op, { ...base, from: op.to });
     if (!(await exists(op.from))) {
       return { ...base, status: 'skipped', message: L('El archivo ya no existe (quizá se movió o borró)', 'The file no longer exists (it may have been moved or deleted)') };
     }
@@ -338,10 +341,28 @@ export class Executor {
     return removed;
   }
 
+  /** Escribe el aviso de episodios que faltan (o lo borra si ya no falta nada) */
+  private async writeNote(op: PlanOp, base: OpResult): Promise<OpResult> {
+    try {
+      const previous = await fsp.readFile(op.to, 'utf8').catch(() => null);
+      if (op.content === undefined) {
+        if (previous === null) return base;
+        await fsp.rm(op.to, { force: true });
+      } else {
+        await this.ensureDir(path.dirname(op.to));
+        await fsp.writeFile(op.to, op.content, 'utf8');
+      }
+      await this.journal.write({ type: 'write', path: op.to, previous });
+      return base;
+    } catch (e) {
+      return { ...base, status: 'failed', message: friendly(errCode(e)) };
+    }
+  }
+
   async run(): Promise<ExecutionResult> {
     const started = Date.now();
     const ops = this.plan.units.flatMap((u) => u.ops);
-    for (const op of ops) if (op.kind !== 'trash') this.pendingSources.add(op.from.toLowerCase());
+    for (const op of ops) if (op.kind !== 'trash' && op.kind !== 'write') this.pendingSources.add(op.from.toLowerCase());
 
     await this.journal.open();
     await this.journal.write({
@@ -364,7 +385,10 @@ export class Executor {
 
     let queue = [...ops];
     let cancelled = false;
-    for (let pass = 0; pass < 4 && queue.length; pass++) {
+    /** Movimientos cuyo archivo se apartó con un nombre temporal para deshacer un ciclo: id -> ruta original */
+    const parkedFrom = new Map<string, string>();
+    // Se repite mientras haya avance: una cadena larga (A->B, B->C, C->D...) necesita una vuelta por eslabón
+    for (let pass = 0; pass < ops.length + 5 && queue.length; pass++) {
       const deferred: PlanOp[] = [];
       for (const op of queue) {
         if (this.opts.signal?.cancelled) {
@@ -382,29 +406,47 @@ export class Executor {
           deferred.push(op);
           continue;
         }
+        // Si no se movió, su origen ya no bloquea a nadie: quien apunte ahí guardará con otro nombre
+        if (r.status !== 'ok' && r.status !== 'fixed') this.pendingSources.delete(op.from.toLowerCase());
+        if (parkedFrom.has(op.id)) r.from = parkedFrom.get(op.id)!;
         results.push(r);
         processed++;
       }
       if (cancelled) break;
       if (deferred.length && deferred.length === queue.length) {
-        // Ciclo (A->B y B->A): se aparta temporalmente el primero
-        const op = deferred[0];
+        // Ciclo (A->B y B->A): se aparta temporalmente uno con un nombre provisional
+        const op = deferred.find((o) => !parkedFrom.has(o.id)) ?? deferred[0];
         const tmp = `${op.from}.mover-${Date.now()}`;
         try {
           await fsp.rename(op.from, tmp);
           await this.journal.write({ type: 'move', from: op.from, to: tmp });
           this.pendingSources.delete(op.from.toLowerCase());
           this.pendingSources.add(tmp.toLowerCase());
-          deferred[0] = { ...op, from: tmp };
+          if (!parkedFrom.has(op.id)) parkedFrom.set(op.id, op.from);
+          deferred[deferred.indexOf(op)] = { ...op, from: tmp };
         } catch {
-          /* se intentará igual en la siguiente vuelta */
+          // No se pudo apartar: no hay forma de avanzar, se dejan como están
+          queue = deferred;
+          break;
         }
       }
       queue = deferred;
     }
     for (const op of queue) {
       if (cancelled) break;
-      results.push({ opId: op.id, status: 'skipped', from: op.from, to: op.to, message: L('El destino estaba ocupado', 'The destination was already taken') });
+      results.push({ opId: op.id, status: 'skipped', from: parkedFrom.get(op.id) ?? op.from, to: op.to, message: L('El destino estaba ocupado', 'The destination was already taken') });
+    }
+    // Ningún archivo se queda con el nombre provisional: si no llegó a su destino, vuelve a su nombre
+    for (const op of queue) {
+      const original = parkedFrom.get(op.id);
+      if (!original) continue;
+      try {
+        const back = (await exists(original)) ? await uniquePath(original, this.takenTargets) : original;
+        await fsp.rename(op.from, back);
+        await this.journal.write({ type: 'move', from: op.from, to: back });
+      } catch {
+        /* se informa como omitido; el archivo sigue entero */
+      }
     }
 
     // Segundo intento para archivos que estaban abiertos en otro programa
@@ -426,8 +468,11 @@ export class Executor {
     const movedSources = results.filter((r) => r.status === 'ok' || r.status === 'fixed').map((r) => r.from);
     const removedDirs = cancelled ? 0 : await this.cleanupDirs(movedSources);
 
+    // Los avisos de episodios no cuentan como archivos movidos
+    const noteIds = new Set(ops.filter((o) => o.kind === 'write').map((o) => o.id));
+    const notes = results.filter((r) => r.status === 'ok' && noteIds.has(r.opId) && ops.find((o) => o.id === r.opId)?.content !== undefined).length;
     const summary = {
-      done: results.filter((r) => r.status === 'ok').length,
+      done: results.filter((r) => r.status === 'ok' && !noteIds.has(r.opId)).length,
       fixed: results.filter((r) => r.status === 'fixed').length,
       skipped: results.filter((r) => r.status === 'skipped').length,
       failed: results.filter((r) => r.status === 'failed').length,
@@ -441,6 +486,7 @@ export class Executor {
       root: this.plan.root,
       ...summary,
       removedDirs,
+      notes,
       durationMs: Date.now() - started,
       issues: results.filter((r) => r.status !== 'ok'),
       cancelled,
@@ -502,7 +548,7 @@ export async function undoJournal(
   const file = path.join(journalDir, `${id}.jsonl`);
   const lines = await readJournal(file);
   if (lines.some((l) => l.type === 'undone')) return { restored: 0, failed: 0, messages: [L('Ya se había deshecho', 'It had already been undone')] };
-  const reversed = lines.filter((l) => l.type === 'move' || l.type === 'mkdir' || l.type === 'rmdir').reverse();
+  const reversed = lines.filter((l) => l.type === 'move' || l.type === 'mkdir' || l.type === 'rmdir' || l.type === 'write').reverse();
   let restored = 0;
   let failed = 0;
   const messages: string[] = [];
@@ -531,6 +577,12 @@ export async function undoJournal(
         if (await exists(back)) back = await uniquePath(back, new Set());
         await fsp.rename(l.to, back);
         restored++;
+      } else if (l.type === 'write') {
+        if (l.previous === null) await fsp.rm(l.path, { force: true });
+        else {
+          await fsp.mkdir(path.dirname(l.path), { recursive: true });
+          await fsp.writeFile(l.path, l.previous, 'utf8');
+        }
       } else if (l.type === 'rmdir') {
         await fsp.mkdir(l.path, { recursive: true });
       } else if (l.type === 'mkdir') {

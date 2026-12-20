@@ -20,7 +20,8 @@ const OPS_SHOWN = 250;
 
 function UnitRow({ unit, root, on, showTape, onToggle }: { unit: PlanUnit; root: string; on: boolean; showTape: boolean; onToggle: () => void }) {
   const [open, setOpen] = useState(false);
-  const files = unit.ops.length;
+  const files = unit.ops.filter((o) => o.kind !== 'write').length;
+  const notes = unit.ops.filter((o) => o.kind === 'write');
   const tape =
     unit.kind === 'junk' ? <Tape color="blanca">{L('Papelera', 'Recycle Bin')}</Tape> : unit.kind === 'duplicate' ? <Tape color="blanca">{L('Duplicado', 'Duplicate')}</Tape> : <Tape category={unit.category} />;
   const dest = unit.kind === 'junk' ? L('Papelera de reciclaje', 'Recycle Bin') : unit.destRel || L('Esta misma carpeta', 'This same folder');
@@ -58,11 +59,12 @@ function UnitRow({ unit, root, on, showTape, onToggle }: { unit: PlanUnit; root:
           <div className="unit-sub">
             {showTape && tape}
             {unit.detail && <span>{unit.detail}</span>}
+            {unit.missing && <span className="missing">{unit.missing}</span>}
             <span className="dest">{dest}</span>
           </div>
         </div>
         <div className="unit-count">
-          {fileCount(files)}
+          {files > 0 ? fileCount(files) : notes.length ? L('Solo el aviso', 'Note only') : fileCount(0)}
           {unit.unchanged > 0 && (
             <>
               <br />
@@ -80,8 +82,12 @@ function UnitRow({ unit, root, on, showTape, onToggle }: { unit: PlanUnit; root:
             const to = splitDir(relPath(root, o.to));
             return (
               <li key={o.id}>
-                <span className="op-from">{relPath(root, o.from)}</span>
-                {o.kind === 'trash' ? (
+                <span className="op-from">
+                  {o.kind === 'write' ? (o.content !== undefined ? L('Aviso de episodios que faltan', 'Missing-episodes note') : L('Aviso viejo: ya no falta nada', 'Old note: nothing is missing now')) : relPath(root, o.from)}
+                </span>
+                {o.kind === 'write' && o.content === undefined ? (
+                  <span className="op-to trash">{L('se borra', 'is deleted')} {relPath(root, o.to)}</span>
+                ) : o.kind === 'trash' ? (
                   <span className="op-to trash">{L('a la papelera de reciclaje', 'to the Recycle Bin')}</span>
                 ) : (
                   <span className="op-to">
@@ -112,6 +118,7 @@ export function PlanScreen({ plan, skip, onSkipChange, onRun, onPick, onReanalyz
   const visible = tab === 'all' ? actionable : actionable.filter((u) => u.category === tab);
   const selected = actionable.filter((u) => !skip.has(u.id));
   const selOps = selected.flatMap((u) => u.ops);
+  const selMoves = selOps.filter((o) => o.kind !== 'write');
   const allOn = visible.every((u) => !skip.has(u.id));
 
   const toggle = (id: string) => {
@@ -155,8 +162,23 @@ export function PlanScreen({ plan, skip, onSkipChange, onRun, onPick, onReanalyz
         ) : (
           <p className="plan-summary">
             {contents ? <>{L('Encontré', 'Found')} {contents}. </> : null}
-            {L('Se moverán', 'Moving')} <b>{fileCount(plan.stats.ops)}</b> ({formatBytes(plan.stats.bytes)})
+            {plan.stats.ops > 0 ? (
+              <>
+                {L('Se moverán', 'Moving')} <b>{fileCount(plan.stats.ops)}</b> ({formatBytes(plan.stats.bytes)})
+              </>
+            ) : (
+              L('No hay archivos que mover', 'There are no files to move')
+            )}
             {plan.stats.unchanged > 0 ? <>; {pluralL(plan.stats.unchanged, ['ya está', 'ya están'], ['is', 'are'])} {L('en su sitio', 'already in place')}</> : null}.
+            {plan.stats.notes > 0 ? (
+              <>
+                {' '}
+                {L(
+                  'También se dejará o actualizará el aviso «Faltan episodios.txt» en las series incompletas.',
+                  'It will also leave or update the "Faltan episodios.txt" note in incomplete series.',
+                )}
+              </>
+            ) : null}
           </p>
         )}
         <div className="plan-notes">
@@ -243,8 +265,14 @@ export function PlanScreen({ plan, skip, onSkipChange, onRun, onPick, onReanalyz
             </button>
           ) : (
             <button className="btn primary big" disabled={selOps.length === 0} onClick={onRun}>
-              {L('Organizar', 'Organize')} {fileCount(selOps.length)}
-              <span className="size">{formatBytes(opBytes(selOps))}</span>
+              {selMoves.length ? (
+                <>
+                  {L('Organizar', 'Organize')} {fileCount(selMoves.length)}
+                  <span className="size">{formatBytes(opBytes(selMoves))}</span>
+                </>
+              ) : (
+                L('Guardar los avisos', 'Save the notes')
+              )}
             </button>
           )}
         </div>

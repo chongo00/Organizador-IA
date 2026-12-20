@@ -123,6 +123,17 @@ export function parseName(input: string): ParsedName {
   // Extensiones dobles: "pelicula.srt.srt", "video.mp4.part"
   raw = raw.replace(/\.(srt|ass|ssa|sub|vtt|mkv|mp4|avi)$/i, '');
 
+  // Sufijo de subtítulo, como los que pone este mismo programa: "Serie - S01E01.es", ".es.2", "Película (2014).2"
+  let subLanguage: string | undefined;
+  const subTag = /\.([a-z]{2,3}(?:-[a-z0-9]{2,3})?)(?:\.(\d{1,2}))?$/i.exec(raw);
+  if (subTag && LANGUAGE_CODES[subTag[1].toLowerCase()]) {
+    subLanguage = LANGUAGE_CODES[subTag[1].toLowerCase()];
+    raw = raw.slice(0, subTag.index);
+  } else {
+    const subIndex = /\)\.(\d{1,2})$/.exec(raw);
+    if (subIndex) raw = raw.slice(0, subIndex.index + 1);
+  }
+
   const result: ParsedName = {
     title: '',
     hasReleaseTags: false,
@@ -154,6 +165,13 @@ export function parseName(input: string): ParsedName {
   // "Episodio (2)" -> "Episodio 2"
   t = t.replace(/(?<!\p{L})(episodio|episode|cap[ií]tulo|capitulo|cap|ep)[\s_.]*\(\s*(\d{1,4})\s*\)/giu, '$1 $2');
 
+  // Versión que puso este programa: "Serie - S01E10 (versión 2)", "Película - Versión 2"
+  const ver = /\s*(?:\((?:versi[oó]n|version)\s*(\d{1,2})\)|-\s+(?:versi[oó]n|version)\s+(\d{1,2}))\s*$/iu.exec(t);
+  if (ver) {
+    result.version = Number(ver[1] ?? ver[2]);
+    t = t.slice(0, ver.index);
+  }
+
   // Contador de copias al final: "archivo (2)"
   const copy = /\s*\((\d{1,2})\)\s*$/.exec(t);
   if (copy) {
@@ -174,6 +192,8 @@ export function parseName(input: string): ParsedName {
   t = t.replace(/_/g, ' ');
   t = t.replace(/\b(?:[A-Za-z]\.){2,}[A-Za-z]?\b\.?/g, (m) => `${m.replace(/\./g, '')} `);
   t = t.replace(/(\b\d{1,3})\.(\d)(?!\d)/g, `$1${DECIMAL_MARK}$2`);
+  // Episodio decimal tras el código: "S01E07.5"
+  t = t.replace(/(\bS\d{1,2}\s?E\d{1,4})\.(\d)(?![\dp])/gi, `$1${DECIMAL_MARK}$2`);
   t = t.replace(/\./g, ' ');
   t = t.replace(new RegExp(DECIMAL_MARK, 'g'), '.');
   t = t.replace(/\s+/g, ' ').trim();
@@ -184,12 +204,13 @@ export function parseName(input: string): ParsedName {
   const cuts: number[] = [];
   let episodeMarkerEnd = -1;
 
-  const sxe = firstMatch(/\bS(\d{1,2})\s?E(\d{1,4})(?:-?E(\d{1,4})|-(\d{1,4}))?(?![\dp])/i, t);
+  const sxe = firstMatch(/\bS(\d{1,2})\s?E(\d{1,4})(?:\.(\d))?(?:-?E(\d{1,4})|-(\d{1,4}))?(?![\dp])/i, t);
   const nxm = !sxe ? firstMatch(/\b(\d{1,2})x(\d{2,3})(?!\d)/i, t) : null;
   if (sxe) {
     result.season = Number(sxe[1]);
     result.episode = Number(sxe[2]);
-    const endEp = sxe[3] ?? sxe[4];
+    if (sxe[3]) result.episodeLabel = `${sxe[2]}.${sxe[3]}`;
+    const endEp = sxe[4] ?? sxe[5];
     if (endEp) result.episodeEnd = Number(endEp);
     cuts.push(sxe.index);
     episodeMarkerEnd = sxe.end;
@@ -366,7 +387,7 @@ export function parseName(input: string): ParsedName {
   const lastDot = /[._ ]([a-z]{2,3}(?:-[a-z]{2,3})?)$/i.exec(raw);
   const parenText = (raw.match(/\(([^)]*)\)/g) || []).join(' ');
   result.language =
-    (lastDot && LANGUAGE_CODES[lastDot[1].toLowerCase()]) || detectLanguage(`${tail} ${parenText}`) || undefined;
+    subLanguage || (lastDot && LANGUAGE_CODES[lastDot[1].toLowerCase()]) || detectLanguage(`${tail} ${parenText}`) || undefined;
 
   return result;
 }

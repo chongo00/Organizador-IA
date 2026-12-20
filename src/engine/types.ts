@@ -62,6 +62,8 @@ export interface ParsedName {
    * comparando con los archivos vecinos.
    */
   numbered?: { title: string; number: number; position: 'leading' | 'trailing' | 'only' };
+  /** Versión que puso este programa: "(versión 2)" */
+  version?: number;
   /** Contador de copia de Windows/navegador: "archivo (2)" */
   copyIndex?: number;
   /** Palabra clave de episodio sin número ("Episodio") */
@@ -77,7 +79,8 @@ export interface ParsedName {
   animeHint: boolean;
 }
 
-export type OpKind = 'move' | 'move-dir' | 'trash';
+/** 'write' escribe (o borra, si no lleva texto) el aviso de episodios que faltan */
+export type OpKind = 'move' | 'move-dir' | 'trash' | 'write';
 
 export interface PlanOp {
   id: string;
@@ -87,6 +90,8 @@ export interface PlanOp {
   /** Tamaño en bytes (para mostrar y detectar duplicados) */
   size: number;
   note?: string;
+  /** Solo en 'write': el texto del aviso. Sin texto, el aviso viejo se borra */
+  content?: string;
 }
 
 export type UnitKind =
@@ -114,6 +119,8 @@ export interface PlanUnit {
   ops: PlanOp[];
   /** Archivos que ya están en su sitio */
   unchanged: number;
+  /** Series: resumen de lo que falta ("faltan 3 episodios") */
+  missing?: string;
   /** Datos usados por la IA */
   samples?: string[];
   source?: 'offline' | 'ia';
@@ -140,6 +147,8 @@ export interface Plan {
     unchanged: number;
     junk: number;
     duplicates: number;
+    /** Avisos de episodios que faltan que se escribirán o borrarán */
+    notes: number;
   };
   warnings: string[];
   ai?: { provider: string; model: string; improved: number; error?: string };
@@ -152,6 +161,8 @@ export interface OrganizeOptions {
   seasonFolders: 'auto' | 'always';
   trashJunk: boolean;
   removeEmptyDirs: boolean;
+  /** Deja "Faltan episodios.txt" en cada serie a la que le falten episodios */
+  missingEpisodesNote: boolean;
 }
 
 export const DEFAULT_OPTIONS: OrganizeOptions = {
@@ -161,6 +172,7 @@ export const DEFAULT_OPTIONS: OrganizeOptions = {
   seasonFolders: 'auto',
   trashJunk: true,
   removeEmptyDirs: true,
+  missingEpisodesNote: true,
 };
 
 export interface ProgressEvent {
@@ -186,6 +198,8 @@ export interface ExecutionResult {
   skipped: number;
   failed: number;
   removedDirs: number;
+  /** Avisos "Faltan episodios.txt" escritos */
+  notes: number;
   durationMs: number;
   issues: OpResult[];
   cancelled: boolean;

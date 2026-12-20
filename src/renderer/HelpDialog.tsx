@@ -89,6 +89,13 @@ export function HelpDialog({ open, onClose }: Props) {
           <dd>{L('Basura del sistema (Thumbs.db, desktop.ini...). Va a la papelera de reciclaje, de donde se puede recuperar.', 'System junk (Thumbs.db, desktop.ini...). It goes to the Recycle Bin, where it can be restored.')}</dd>
         </div>
       </dl>
+      <h3>{L('Carpetas que ya ordenaste', 'Folders you already sorted')}</h3>
+      <p>
+        {L(
+          'Puedes volver a ordenar la misma carpeta cuando llegue algo nuevo. Lo que ya estaba en su sitio no se renombra ni se mueve; los archivos nuevos entran en la carpeta que ya tenía su serie o película, aunque los pegues sueltos o dentro de otra subcarpeta. Si una serie está incompleta, Sortify deja en su carpeta «Faltan episodios.txt» con los episodios y temporadas que faltan, y lo borra cuando ya no falta nada. Puedes apagarlo en Ajustes.',
+          'You can sort the same folder again whenever something new arrives. Whatever was already in place is not renamed or moved; new files go into the folder their series or movie already had, even if you paste them loose or inside another subfolder. When a series is incomplete, Sortify leaves "Faltan episodios.txt" in its folder listing the missing episodes and seasons, and removes it once nothing is missing. You can turn this off in Settings.',
+        )}
+      </p>
       <p className="help-note">
         {L(
           'El color marca el tipo: películas en rojo, series en azul, anime en verde, documentales y shows en amarillo, el resto de archivos en negro y lo que conviene revisar en blanco. Las carpetas se crean con estos nombres en español aunque uses la app en inglés.',

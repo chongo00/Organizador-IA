@@ -315,6 +315,15 @@ export function SettingsScreen({ settings: s, ui, onUiChange, onChange, onToast 
             onChange={(v) => setOption('seasonFolders', v ? 'always' : 'auto')}
           />
           <Toggle
+            title={L('Aviso de episodios que faltan', 'Missing-episodes note')}
+            text={L(
+              'Deja «Faltan episodios.txt» en cada serie incompleta, con los episodios y temporadas que faltan para que sepas qué descargar.',
+              'Leaves "Faltan episodios.txt" in each incomplete series, listing the missing episodes and seasons so you know what to download.',
+            )}
+            checked={s.options.missingEpisodesNote}
+            onChange={(v) => setOption('missingEpisodesNote', v)}
+          />
+          <Toggle
             title={L('Basura a la papelera', 'Junk to the Recycle Bin')}
             text={L('Envía Thumbs.db, desktop.ini y similares a la papelera de reciclaje.', 'Sends Thumbs.db, desktop.ini and the like to the Recycle Bin.')}
             checked={s.options.trashJunk}
